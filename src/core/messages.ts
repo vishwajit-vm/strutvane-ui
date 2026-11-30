@@ -215,6 +215,62 @@ export const defaultMessages: MessageCatalog = Object.freeze({
   'ui.theme.system': 'system',
   'ui.app.account': 'Account',
   'ui.app.signInAgainTitle': 'Sign in again',
+  // UI: account flows driven by @strutvane/auth
+  'ui.impersonation.banner': 'You are using the app as {user}. Signed in by {admin}.',
+  'ui.impersonation.leave': 'Leave impersonation',
+  'ui.impersonation.leaving': 'Leaving…',
+  'ui.impersonation.left':
+    'You left the impersonation and were signed out. Sign in again to continue as yourself.',
+  'ui.impersonation.leaveFailed':
+    'Could not leave the impersonation. You are still using the app as {user}; please try again.',
+  'ui.confirmPassword.title': 'Confirm your password',
+  'ui.confirmPassword.description': 'For your security, confirm your password to continue.',
+  'ui.confirmPassword.submit': 'Confirm',
+  'ui.confirmPassword.confirming': 'Confirming…',
+  'ui.confirmPassword.cancel': 'Cancel',
+  'ui.confirmPassword.wrong': 'The password is wrong. Please try again.',
+  'ui.verifyEmail.title': 'Confirm your email address',
+  'ui.verifyEmail.intro': 'Select the button to confirm that this email address is yours.',
+  'ui.verifyEmail.submit': 'Confirm my email address',
+  'ui.verifyEmail.verifying': 'Confirming…',
+  'ui.verifyEmail.verified': 'Your email address is confirmed.',
+  'ui.verifyEmail.setPassword':
+    'Your email address is confirmed. For your security, choose a new password to finish.',
+  'ui.verifyEmail.choosePassword': 'Choose a password',
+  'ui.verifyEmail.continue': 'Continue',
+  'ui.verifyEmail.invalid': 'This link is not valid. Sign in and ask for a new one.',
+  'ui.verifyEmail.expired': 'This link has expired. Sign in and ask for a new one.',
+  'ui.forgotPassword.link': 'Forgot your password?',
+  'ui.forgotPassword.title': 'Reset your password',
+  'ui.forgotPassword.intro':
+    'Enter the email address of your account and we will send you a link to choose a new password.',
+  'ui.forgotPassword.submit': 'Send the link',
+  'ui.forgotPassword.sending': 'Sending…',
+  'ui.forgotPassword.sent':
+    'If an account exists for that email address, we have sent it a link to reset the password. Check your inbox and your spam folder.',
+  'ui.forgotPassword.invalidEmail': 'Enter a valid email address.',
+  'ui.forgotPassword.unavailable':
+    'Password reset is not available here. Ask your administrator for help.',
+  'ui.forgotPassword.backToSignIn': 'Back to sign in',
+  'ui.resetPassword.title': 'Choose a new password',
+  'ui.resetPassword.password': 'New password',
+  'ui.resetPassword.confirm': 'Confirm the new password',
+  'ui.resetPassword.submit': 'Change password',
+  'ui.resetPassword.saving': 'Changing…',
+  'ui.resetPassword.mismatch': 'The two passwords do not match.',
+  'ui.resetPassword.invalidLink':
+    'This password reset link is not valid or has expired. Ask for a new link.',
+  'ui.resetPassword.requestNew': 'Ask for a new link',
+  'ui.resetPassword.rejected': 'Choose a different password.',
+  'ui.resetPassword.done':
+    'Your password was changed and you were signed out everywhere. Sign in again with the new password.',
+  'ui.resetPassword.issue.required': 'Enter a new password.',
+  'ui.resetPassword.issue.too_short': 'This password is too short. Choose a longer one.',
+  'ui.resetPassword.issue.too_long': 'This password is too long. Choose a shorter one.',
+  'ui.resetPassword.issue.compromised':
+    'This password has appeared in a data breach. Choose another one.',
+  'ui.resetPassword.issue.check_unavailable':
+    'The password could not be checked right now. Please try again in a moment.',
   'ui.detail.fields': 'Details',
   // UI: cells
   'ui.cell.empty': '—',

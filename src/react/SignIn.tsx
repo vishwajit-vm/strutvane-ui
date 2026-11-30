@@ -8,6 +8,9 @@
  *   emails and wrong passwords alike; 429 shows the `Retry-After` wait; anything else the standard
  *   banner (5xx details are never shown). The password field is cleared after a failure.
  * - One attempt at a time: a second submit while the first is in flight is ignored.
+ * - The full screen links to "Forgot your password?" when `forgotPasswordPath` is set
+ *   (`<StrutvaneApp>` sets it while password reset is on). The dialog does not: leaving it would
+ *   lose the draft it protects, and it already offers "Sign out".
  * - The dialog can't be dismissed: the session has ended, and the screen behind it is only kept so
  *   a draft survives. The person can still sign out (go to the full sign-in screen) instead.
  *
@@ -19,10 +22,12 @@ import { isApiProblemError, problemBannerText } from '../core/problems.ts'
 import type { SessionActor, SessionClient } from '../core/session-client.ts'
 import { ModalDialog } from './Dialog.tsx'
 import { useShellSlots, useSkins } from './design-hooks.ts'
+import { Link } from './router.tsx'
 
 /** Props of {@link SignInForm}. */
 export interface SignInFormProps {
-  readonly session: SessionClient
+  /** Only `signIn` is used, so a custom client needs nothing else. */
+  readonly session: Pick<SessionClient, 'signIn'>
   readonly messages: MessageCatalog
   readonly locale?: string
   /** A notice above the fields (e.g. "your session has ended"). */
@@ -116,6 +121,8 @@ export function SignInForm(props: SignInFormProps): ReactElement {
 /** Props of {@link SignIn}. */
 export interface SignInProps extends Omit<SignInFormProps, 'extra'> {
   readonly appName: string
+  /** Show a "Forgot your password?" link to this path (e.g. `/forgot-password`). */
+  readonly forgotPasswordPath?: string
 }
 
 /** The full sign-in screen, in the design's `AuthLayout`. */
@@ -124,11 +131,23 @@ export function SignIn(props: SignInProps): ReactElement {
   const headingId = useId()
   const t = (key: string, params: Record<string, string> = {}) =>
     formatMessage(props.messages, key, params, props.locale ?? 'en')
+  const { forgotPasswordPath, ...form } = props
   return (
     <main id="sv-main" aria-labelledby={headingId}>
       <AuthLayout appName={props.appName}>
         <h1 id={headingId}>{t('ui.app.signInTitle', { app: props.appName })}</h1>
-        <SignInForm {...props} />
+        <SignInForm
+          {...form}
+          {...(forgotPasswordPath !== undefined
+            ? {
+                extra: (
+                  <p data-sv-part="forgot-password-link">
+                    <Link to={forgotPasswordPath}>{t('ui.forgotPassword.link')}</Link>
+                  </p>
+                ),
+              }
+            : {})}
+        />
       </AuthLayout>
     </main>
   )

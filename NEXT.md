@@ -1,3 +1,173 @@
+# NEXT: ui `fix/demo` (from `main` f802ccb), updated 2026-11-27
+
+The demo acceptance run's ui items (hub-side report: `strutvane-demo/ACCEPTANCE.md`) plus the UI
+side of `@strutvane/auth` `fix/hardening-2` (auth worktree `strutvane-work/auth-sec2`, its NEXT.md
+"changes needed in other packages").
+
+## State on 2026-11-27 (read first)
+- **Committed and pushed:** only 4ae59a1 (UI-1 / AUTH-1 / UI-2, below).
+- **Everything from 2026-11-27 is UNCOMMITTED files in this worktree**, on purpose: the office git
+  identity was active that day, so the lead said no `git commit`, `push`, `gh`, publish or stage.
+  The next session commits them by path, signed off, after `node scripts/identity-check.mjs`
+  (hub) prints `OK`. Suggested message:
+  `feat(ui): account flows for auth hardening-2 (leave impersonation signs out, verify by POST, step-up retry, password reset screens)`.
+- These changes follow auth `fix/hardening-2`, which is itself uncommitted: merge/release ui only
+  after that auth version is out (the UI keeps working with today's auth too, see "Compatibility").
+
+## Done (2026-11-27, uncommitted)
+1. **Leaving an impersonation signs out.** `<StrutvaneApp>` asks `GET {auth}/user` and, while
+   `impersonator` is set, shows a banner on every page ("You are using the app as Bob. Signed in by
+   Ada.", `data-sv-part="impersonation"`, the design's `Alert` + `Button`) with **Leave
+   impersonation**. `session.leaveImpersonation()` sends `DELETE {auth}/impersonate` (CSRF header);
+   on 204 the app clears the whole query cache, closes "sign in again", goes to `/` and shows the
+   sign-in screen with "You left the impersonation and were signed out…". It never calls `/me`
+   or expects the admin back. 401/404 (already gone) → a confirmed `POST /sign-out` first. 5xx /
+   offline → the banner stays, "Could not leave the impersonation…", no unhandled rejection.
+   Prop `impersonation={false}` never asks (default `true`; a 404 from `/user` = no banner).
+2. **Verify email by POST.** New client route `/email/verify/:id/:hash` (`VERIFY_EMAIL_PATH`,
+   `<VerifyEmail>`), matched before the session gate, so it works signed in or out (not with
+   `auth={false}`). Opening it sends nothing; the button sends
+   `POST {auth}/email/verify/:id/:hash?expires&signature` (body `{}`, CSRF header, JSON accept, so
+   the engine answers JSON). `verified` → Continue (clears the cache, re-asks `/me`, goes to `/`);
+   `set-password` → link to `/reset-password/:token`; `signature_expired`, `invalid_signature` /
+   404, 429 (server wait), 5xx and offline each have their message and keep the button.
+3. **`password_confirmation_required` (423).** Core `withPasswordConfirmation(action, confirm)`
+   (`src/core/step-up.ts`): on 423 ask once, retry the action exactly once; a second 423 goes to
+   the caller (no prompt loop); cancel → `PasswordConfirmationCancelledError`; other errors pass
+   through. React: `<PasswordConfirmDialog>` + `usePasswordConfirmation()`
+   (`src/react/PasswordConfirmation.tsx`): wrong password (`invalid_credentials`) keeps the dialog
+   open, clears the field, never retries the action; 429 shows the wait; concurrent actions share
+   one dialog; unmount cancels pending waits. `<StrutvaneApp>` provides `useSession()`
+   (`src/react/session-context.ts`: `client`, `actor`, `withPasswordConfirmation`) to app routes
+   and renders the dialog. Session client: `confirmPassword`, `createApiToken`,
+   `passkeyRegistrationOptions`, `registerPasskey` (bodies validated; a malformed 2xx →
+   `internal_error`). The UI has no token or passkey SCREENS of its own; apps build them with
+   `useSession()` (README example).
+4. **Demo fixes still match the framework runtime branch** (read-only `strutvane-work/fw-runtime`
+   cd6f01e, its NEXT.md "URL contract" and the FW-3 demo-layout test): API `/api/v1`, auth
+   `/api/v1/auth`, manifest at the origin's `/.well-known/strutvane.json`. Cross-checked by running
+   fw-runtime's own blog fixture app and parsing its manifest with this branch's `parseManifest`:
+   200, ok, 0 errors, 0 warnings (resources `posts`, `authors`); a zero-resource manifest is also
+   accepted (the shell shows, no error). `resolveEndpoints({ apiUrl: '/api/v1' })` on
+   `http://localhost:3000/customers/7` → `/api/v1`, `/api/v1/auth`, `/.well-known/strutvane.json`.
+   No code change needed for item 4.
+5. **Password reset screens** (second agent, same day, also uncommitted).
+   - `/forgot-password` (`<ForgotPassword>`, `FORGOT_PASSWORD_PATH`), linked from the full sign-in
+     screen ("Forgot your password?", `data-sv-part="forgot-password-link"`; not from the
+     "sign in again" dialog, which protects a draft). `POST {auth}/forgot-password` `{ email }` with
+     the CSRF header. Always the same "if an account exists for that email address, we have sent it
+     a link" page: the client never reads the 2xx body, and the page never echoes the address
+     (test: the markup after a known and an unknown address is byte-identical). 422 → "enter a
+     valid email address" on the field (format only); 429 → server wait; 404 → "password reset is
+     not available here"; 5xx / offline → standard messages; the form stays.
+   - `/reset-password/:token` (`<ResetPassword>`, `RESET_PASSWORD_PATH`), matched before the session
+     gate (works signed in or out; not with `auth={false}`). New password + confirmation (both
+     `autocomplete="new-password"`); a mismatch is caught before any request. `POST
+     {auth}/reset-password` `{ token, password }`: token only in the body, never in a requested URL,
+     the title or the DOM; sent with `referrerPolicy: 'strict-origin'` so the page address (which
+     holds the token) is not copied into the API's logs via `Referer` (the Origin header is
+     unaffected, so CSRF/origin checks still pass). 204 → cache cleared, `/me` re-asked (auth ended
+     every session of the account), the link's URL REPLACED by `/`, sign-in with "Your password was
+     changed and you were signed out everywhere…". 422 `invalid_token` → form gone, "not valid or
+     has expired" + link to `/forgot-password`. 422 `weak_password` / `validation_failed` → issues
+     on `password` shown on the field via `ui.resetPassword.issue.<code>` (`required`, `too_short`,
+     `too_long`, `compromised`, `check_unavailable`), else the server's own text; issues on other
+     fields → form message; no issues → "Choose a different password.". 429 / 404 / 5xx / offline
+     handled; both fields cleared after every failure; focus moves to the field with the error.
+   - Prop `passwordReset` (default `true`): `false` removes the link and both screens (their paths
+     fall through). Session client: `requestPasswordReset(email)`, `resetPassword({ token,
+     password })`, type `PasswordResetInput`. `<Link>` is now a plain anchor outside a `<Router>`
+     (it threw before), so `<SignIn forgotPasswordPath>` and the new screens work standalone.
+   - Auth reference: `strutvane-work/auth-sec2` `src/engine/http/routes.ts` (`/forgot-password`,
+     `/reset-password`, 200 `{status:'sent'}` / 204), `src/engine/services/password-reset.ts`,
+     `src/engine/password/rules.ts` (issue codes), `src/engine/errors.ts` (statuses).
+   - Docs: README (prop row, routes, two "Account flows" bullets), CLAUDE.md invariant,
+     `docs/design-contract.md` (hooks `forgot-password`, `reset-password`, `forgot-password-link`;
+     `AuthLayout` row; no new slot), changeset `auth-account-flows.md` extended.
+   - Tests: `test/password-reset.test.tsx` (29) and `test/core/password-reset-client.test.ts` (7).
+- Also: `SignInForm`'s `session` prop needs only `signIn` (`Pick<SessionClient, 'signIn'>`).
+- Docs: README (props table `impersonation`, "Account flows" section with a `useSession()`
+  example), CLAUDE.md invariants, `docs/design-contract.md` hook table (`verify-email`,
+  `confirm-password`, `impersonation`; no new slot, existing `Alert`/`Button`/`Dialog` skins). Changeset `.changeset/auth-account-flows.md` (minor; pre mode
+  `next`).
+- Tests: `test/core/account-client.test.ts` (17: client calls, URLs/encoding, CSRF header,
+  malformed bodies, step-up helper), `test/account-flows.test.tsx` (21: the three flows end to end
+  in `<StrutvaneApp>` against a fake that behaves like auth hardening-2, incl. wrong password,
+  cancel/Escape, second 423, 429, concurrent prompts, unmount, axe on the banner, the verify screen
+  and the dialog).
+
+## Results (2026-11-27, Windows 11, Node 24.21.0, npm 11.19.0; agent-reported until re-run)
+- **After the password-reset screens (latest state of this worktree):** `npm run ci` 3× in a row
+  green (series 2, 11:46–11:49): each exit 0, **37 files, 583 passed**, 0 failed; coverage
+  97.07 / 92.92 / 96.72 / 98.42; tsc no errors; tsdown build OK; `check-code-rules.mjs` OK;
+  `check-package.mjs` 41 files OK. Series 1 run 1 was red only under machine load (CPU 100% from
+  other sessions' framework `fw-env` and installer docker e2e gates): `RelationPicker.test.tsx`
+  "Load more…" and `ResourceForm.test.tsx` "create mode renders the right control…" hit their 1 s
+  `waitFor`; both files then passed alone (37/37), and the series was restarted from zero once load
+  was below 60% (loads at start of runs: 40 %, 15 %, 19 %). No test, assertion or timeout changed.
+- Earlier the same day (before the password-reset screens), for the first four items:
+- `npm ci`: OK (framework 0.2 now resolves from npm; no tarball workaround needed).
+- `npm run ci` (biome → tsc → vitest + coverage → tsdown) 3× in a row:
+  - **green 3/3 in a row (runs 4, 5, 6)**: each exit 0, 35 files, **547 passed**, 0 failed;
+    coverage 97.06 / 92.8 / 96.63 / 98.42 (statements / branches / functions / lines; floor
+    90/85/90/90); tsdown build OK each time. CPU load before the runs: 8 %, 37 %, 19 %.
+  - Earlier series: runs 1 and 2 green (same numbers), **run 3 red** under machine load: 5
+    Vitest workers failed to start ("Timeout waiting for worker to respond") and
+    `conveniences.test.tsx > Back returns to the list with its page restored` was still on
+    "Loading…" at its 1 s `findByText`. That file then passed alone 3/3 (18/18) and the full
+    series was restarted from zero (runs 4–6 above). No test or timeout was changed. If it
+    comes back on a quiet machine, give that first `findByText` the app-boot budget the other
+    StrutvaneApp tests use.
+  (Before this work: 33 files, 509 passed.)
+- `node .github/scripts/check-code-rules.mjs`: OK; `check-package.mjs`: 41 files OK.
+- tsdown prints the existing `UNRESOLVED_IMPORT node:path` warnings for `src/testing/checks.ts`
+  (neutral platform); unchanged, not errors.
+
+## Failures on the way (fixed)
+- Password-reset tests, first draft (test fixes only): React 19's `useId` format (`_r_1_`) was
+  missing from the id-blanking regex of the "identical page" comparison; the standalone test had
+  two "Email" fields on one page (scoped the query to the forgot form).
+- First test draft: two wrong expectations (the `/user/` filter excludes `GET /user`; an
+  `auth={false}` app with a signed-out fake fails its manifest). Test fixes only.
+- Biome: components defined inside tests (`noComponentHookFactories`), moved to module level;
+  `--isolatedDeclarations` needed an explicit `Context<…>` type on `SessionContext`.
+
+## Compatibility
+- With auth before hardening-2: `/user` exists (native engine), so the banner works; the old
+  "leave" answered 204 and started an admin session; the UI now shows sign-in anyway (safe, one
+  extra sign-in). The verify screen needs the POST route from hardening-2 (old auth: the GET
+  verified; a POST is 404 → "This link is not valid").
+
+## Not done / next
+1. Commit (identity-check OK first), push `fix/demo`; coordinator re-runs `npm ci` + `npm run ci` 3×.
+2. Password reset follow-ups (optional): (a) the verify screen's POST could use the same
+   `referrerPolicy: 'strict-origin'` (its page URL holds the link signature); (b) add
+   `forgot-password` / `reset-password` to the testing kit's reference screens (`src/testing/
+   screens.tsx`, needs the two endpoints in `reference-api.ts`) so designs' conformance runs cover
+   them; (c) the skeleton must not register server routes at `/forgot-password` or
+   `/reset-password/*` that would shadow the SPA (same as item 3); (d) a reload of
+   `/reset-password/:token` sends the token to the app's own web server in the page request
+   (inherent to the mailed-link design, same as Laravel): the skeleton's access log should not log
+   that path's segment.
+3. Auth mails the verification URL at `{appUrl}/email/verify/…` while the engine serves
+   `{api}/auth/email/verify/…`: this branch's screen bridges that. The skeleton must not register a
+   server route at `/email/verify/*` that would shadow the SPA.
+4. Carried over: the test kit (`createReferenceApi` default `basePath: '/api'`, `screens.tsx`) still
+   uses `/api`; move it to `/api/v1` together with design-crisp and design-vivid in one change.
+   UI-3 (built CSS 0 kB under the CSP) belongs to the skeleton and the design packages. The
+   cross-package e2e test (ACCEPTANCE item 6) is not in this repo yet.
+5. Optional: a reference-API screen with the impersonation banner for the designs' conformance run
+   (it uses existing `Alert`/`Button` skins, so designs need no new slot).
+
+## How to verify
+```bash
+npm ci
+npm run ci                                   # 3x in a row
+npx vitest run test/account-flows.test.tsx test/core/account-client.test.ts
+npx vitest run test/password-reset.test.tsx test/core/password-reset-client.test.ts
+node .github/scripts/check-code-rules.mjs && node .github/scripts/check-package.mjs
+```
+
 # NEXT: ui v2 (`v2/behaviour`), 2026-11-18
 
 ## Done (this commit): the framework 0.2 error model

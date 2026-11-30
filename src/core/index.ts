@@ -3,11 +3,18 @@
  *
  * Manifest loading and validation, the list-query state and its URL form, the one filter builder,
  * client validation, issue routing, problem handling, the message formatter, the widget/cell
- * registry, the HTTP and session clients (with the CSRF header), the sidebar model, the shortcut rule
- * and list preferences. Nothing here imports React, so another renderer can reuse it.
+ * registry, the HTTP and session clients (with the CSRF header), the step-up retry, the sidebar
+ * model, the shortcut rule and list preferences. Nothing here imports React, so another renderer can reuse it.
  *
  * @module
  */
+
+export {
+  DEFAULT_API_URL,
+  type EndpointOptions,
+  type Endpoints,
+  resolveEndpoints,
+} from './endpoints.ts'
 export {
   type BuildResult,
   buildFilter,
@@ -114,10 +121,19 @@ export {
   withUiExtensions,
 } from './resource-extensions.ts'
 export {
+  type ApiTokenSummary,
+  type CreatedApiToken,
   createSessionClient,
+  type EmailVerificationLink,
+  type EmailVerificationResult,
+  type NewApiToken,
+  type PasskeySummary,
+  type PasswordResetInput,
   type SessionActor,
   type SessionClient,
   type SessionClientOptions,
+  type SessionImpersonation,
+  type SessionPerson,
   type SessionTenant,
 } from './session-client.ts'
 export {
@@ -129,6 +145,13 @@ export {
   type ShortcutEventLike,
   shortcutBlocked,
 } from './shortcuts.ts'
+export {
+  isPasswordConfirmationCancelled,
+  needsPasswordConfirmation,
+  PASSWORD_CONFIRMATION_REQUIRED_CODE,
+  PasswordConfirmationCancelledError,
+  withPasswordConfirmation,
+} from './step-up.ts'
 export type { ApiRecord, MutationOptions, ResourceApi } from './types.ts'
 export {
   INTEGER_TYPES,

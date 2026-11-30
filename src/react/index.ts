@@ -40,8 +40,25 @@ export { defaultRegistry } from './defaults.ts'
 export { useActiveDesign, useIllustrations, useShellSlots, useSkins } from './design-hooks.ts'
 export { errorMessages, FieldShell, type FieldShellProps } from './FieldShell.tsx'
 export { describeFilter, FilterBar, type FilterBarProps, rawFilterValues } from './FilterBar.tsx'
+export {
+  FORGOT_PASSWORD_PATH,
+  ForgotPassword,
+  type ForgotPasswordProps,
+} from './ForgotPassword.tsx'
 export { BackButton, type Crumb, PageHeading, type PageHeadingProps } from './PageHeading.tsx'
+export {
+  type PasswordConfirmation,
+  type PasswordConfirmationOptions,
+  PasswordConfirmDialog,
+  type PasswordConfirmDialogProps,
+  usePasswordConfirmation,
+} from './PasswordConfirmation.tsx'
 export { RenderBoundary, type RenderBoundaryProps } from './RenderBoundary.tsx'
+export {
+  RESET_PASSWORD_PATH,
+  ResetPassword,
+  type ResetPasswordProps,
+} from './ResetPassword.tsx'
 export { detailFields, ResourceDetail, type ResourceDetailProps } from './ResourceDetail.tsx'
 export {
   emptyValue,
@@ -91,11 +108,13 @@ export {
 } from './SignIn.tsx'
 export { StrutvaneApp, type StrutvaneAppProps } from './StrutvaneApp.tsx'
 export { StrutvaneProvider, type StrutvaneProviderProps } from './StrutvaneProvider.tsx'
+export { SessionContext, type SessionContextValue, useSession } from './session-context.ts'
 export { type ShortcutHandlers, ShortcutsHelp, useGlobalShortcuts } from './shortcuts.tsx'
 export { type ToastApi, type ToastInput, ToastProvider, useToasts } from './toasts.tsx'
 export type { Cell, CellProps, UiOverrides, UiRegistry, Widget, WidgetProps } from './types.ts'
 export { type DeleteRecordFlow, useDeleteRecord } from './useDeleteRecord.tsx'
 export { type UseListQueryOptions, type UseListQueryResult, useListQuery } from './useListQuery.ts'
+export { VERIFY_EMAIL_PATH, VerifyEmail, type VerifyEmailProps } from './VerifyEmail.tsx'
 export {
   CheckboxWidget,
   DateTimeWidget,

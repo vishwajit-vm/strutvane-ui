@@ -67,6 +67,14 @@ node ../tooling/scripts/sync.mjs --repo ui   # re-sync shared configs from tooli
 - **Landmark names are unique** on every screen (axe `landmark-unique`).
 - **Number widget** keeps the draft text; datetimes in the viewer's time zone; one form submission
   at a time; render errors contained per cell/widget; sign-out only after the server confirms.
+- **Account flows** (`@strutvane/auth` hardening-2, `test/account-flows.test.tsx`): leaving an
+  impersonation SIGNS OUT (204; clear every cache, show sign-in, never expect the admin back); the
+  verification link's screen POSTs only on the button (never on load); a 423
+  `password_confirmation_required` asks once and retries the action exactly once.
+- **Password reset** (`test/password-reset.test.tsx`): the forgot-password answer is the SAME page
+  for every address (never branch on the response body or the address); the reset token goes only
+  in the POST body (never a URL, the title, a log), sent with `referrerPolicy: 'strict-origin'`;
+  after a reset, re-ask `/me` and replace the link's URL in the history.
 
 ## Boundaries (non-negotiable)
 
