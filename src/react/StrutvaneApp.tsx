@@ -21,7 +21,12 @@
  * - list, create, detail and edit pages for every resource, with breadcrumbs and Back, records
  *   addressed by their route key (`/posts/hello-world`, decision #55), gated by capabilities;
  * - the command palette (Ctrl/Cmd+K), keyboard shortcuts (`?`), toasts with Undo;
- * - app routes (`routes`) that win over resource routes.
+ * - app routes (`routes`) that win over resource routes;
+ * - the account flows of `@strutvane/auth`: an impersonation banner with "Leave impersonation",
+ *   the screen behind the mailed verification link (`/email/verify/:id/:hash`, confirmed by a
+ *   POST), the password reset screens (`/forgot-password`, linked from sign-in, and the mailed
+ *   `/reset-password/:token`), and the password prompt for sensitive actions
+ *   (`useSession().withPasswordConfirmation`).
  *
  * It renders only through the design's slots. Without a surrounding `<DesignProvider>` it adds
  * one with `design` (default: the plain design).
@@ -34,7 +39,13 @@
  * - unknown paths and hidden resources show the same "not found or no access" page (no
  *   enumeration);
  * - a sign-out the server did not confirm (offline, 5xx) keeps the user signed in and says so, so a
- *   live session never hides behind a screen that claims it ended.
+ *   live session never hides behind a screen that claims it ended;
+ * - leaving an impersonation SIGNS OUT (the server answers 204 and ends the session; no session of
+ *   the admin is ever made from it): every cached record is dropped and the sign-in screen says so;
+ *   a leave the server did not confirm keeps the banner and says so;
+ * - after a password reset the app asks the server who is signed in (auth ended every session of
+ *   that account) and shows sign-in with "password changed, sign in again"; the reset link's URL
+ *   is replaced in the history, so Back does not return to a used token.
  *
  * @module
  */
@@ -67,6 +78,7 @@ import {
   createSessionClient,
   type SessionActor,
   type SessionClient,
+  type SessionImpersonation,
   type SessionTenant,
 } from '../core/session-client.ts'
 import type { ApiRecord, ResourceApi } from '../core/types.ts'
@@ -79,16 +91,21 @@ import type { PublicOverrides } from '../design/tokens.ts'
 import { CommandPalette, type PaletteAction } from './CommandPalette.tsx'
 import { defaultRegistry } from './defaults.ts'
 import { useIllustrations, useShellSlots, useSkins } from './design-hooks.ts'
+import { FORGOT_PASSWORD_PATH, ForgotPassword } from './ForgotPassword.tsx'
 import type { Crumb } from './PageHeading.tsx'
+import { usePasswordConfirmation } from './PasswordConfirmation.tsx'
+import { RESET_PASSWORD_PATH, ResetPassword } from './ResetPassword.tsx'
 import { ResourceDetail } from './ResourceDetail.tsx'
 import { ResourceForm } from './ResourceForm.tsx'
 import { ResourceList } from './ResourceList.tsx'
 import { Link, matchPath, type RouteDefinition, Router, useRouter } from './router.tsx'
 import { SignIn, SignInDialog } from './SignIn.tsx'
 import { StrutvaneProvider } from './StrutvaneProvider.tsx'
+import { SessionContext, type SessionContextValue } from './session-context.ts'
 import { ShortcutsHelp, useGlobalShortcuts } from './shortcuts.tsx'
 import { ToastProvider } from './toasts.tsx'
 import type { UiOverrides, UiRegistry } from './types.ts'
+import { VERIFY_EMAIL_PATH, VerifyEmail } from './VerifyEmail.tsx'
 
 /** Props of {@link StrutvaneApp}. */
 export interface StrutvaneAppProps {
@@ -104,6 +121,18 @@ export interface StrutvaneAppProps {
    * treated as "no workspaces".
    */
   readonly tenancy?: boolean
+  /**
+   * Whether to ask auth for a running impersonation (`GET {auth}/user`) and show its banner with
+   * "Leave impersonation". Default `true`; an API without that endpoint (404) shows no banner.
+   */
+  readonly impersonation?: boolean
+  /**
+   * Whether `@strutvane/auth` has password reset on (`features.passwordReset`): sign-in links to
+   * `/forgot-password`, and `/forgot-password` and `/reset-password/:token` show their screens.
+   * Default `true`; `false` removes the link and both screens (their paths fall through to the
+   * app's usual routes).
+   */
+  readonly passwordReset?: boolean
   /** Shown in the sidebar, the title and the sign-in screen. */
   readonly appName?: string
   /** App screens; they win over resource routes. Routes with a `title` appear in the sidebar. */
@@ -163,7 +192,7 @@ export function StrutvaneApp(props: StrutvaneAppProps): ReactElement {
 function AppRoot(props: StrutvaneAppProps): ReactElement {
   const appName = props.appName ?? 'Strutvane'
   const locale = props.locale ?? 'en'
-  const { navigate } = useRouter()
+  const { pathname, search, navigate } = useRouter()
   const registry: UiRegistry = useMemo(
     () => mergeRegistry(defaultRegistry, props.overrides),
     [props.overrides],
@@ -216,21 +245,99 @@ function AppRoot(props: StrutvaneAppProps): ReactElement {
       }),
   )
 
+  // Bumped to ask the server again who is signed in (after confirming an email address or
+  // resetting the password).
+  const [sessionCheck, setSessionCheck] = useState(0)
+  // The note the sign-in screen shows if that check finds nobody signed in.
+  const signedOutNotice = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (props.auth === false) return
     const controller = new AbortController()
+    // Read so the effect re-runs when it changes.
+    void sessionCheck
     session
       .me(controller.signal)
-      .then((actor) => setState(actor ? { kind: 'signed-in', actor } : { kind: 'signed-out' }))
+      .then((actor) => {
+        const notice = signedOutNotice.current
+        signedOutNotice.current = undefined
+        setState(
+          actor
+            ? { kind: 'signed-in', actor }
+            : { kind: 'signed-out', ...(notice !== undefined ? { notice } : {}) },
+        )
+      })
       .catch(() => {
         if (!controller.signal.aborted) setState({ kind: 'signed-out' })
       })
     return () => controller.abort()
-  }, [session, props.auth])
+  }, [session, props.auth, sessionCheck])
 
   useEffect(() => {
     document.title = appName
   }, [appName])
+
+  // Password reset: the request screen and the mailed link's screen, whoever is signed in (the link
+  // proves the mailbox, not a session). Matched before the session gate, like email verification.
+  const passwordReset = props.auth !== false && props.passwordReset !== false
+  if (passwordReset && matchPath(FORGOT_PASSWORD_PATH, pathname))
+    return (
+      <ForgotPassword
+        session={session}
+        appName={appName}
+        messages={registry.messages}
+        locale={locale}
+      />
+    )
+  const resetParams = passwordReset ? matchPath(RESET_PASSWORD_PATH, pathname) : undefined
+  if (resetParams?.['token'])
+    return (
+      <ResetPassword
+        // A new link (another token) starts a fresh form.
+        key={resetParams['token']}
+        session={session}
+        token={resetParams['token']}
+        appName={appName}
+        messages={registry.messages}
+        locale={locale}
+        onDone={() => {
+          // Auth ended every session of the account: forget what was cached, ask who (if anyone)
+          // is still signed in, and REPLACE the link's URL so the used token leaves the history.
+          queryClient.clear()
+          setReauth(false)
+          signedOutNotice.current = t('ui.resetPassword.done')
+          setState({ kind: 'loading' })
+          setSessionCheck((n) => n + 1)
+          navigate('/', { replace: true, force: true })
+        }}
+      />
+    )
+
+  // The mailed verification link opens the app's UI: show its confirm screen whoever is signed in
+  // (the link proves the address by its signature, not by a session).
+  const verifyParams = props.auth === false ? undefined : matchPath(VERIFY_EMAIL_PATH, pathname)
+  if (verifyParams) {
+    const query = new URLSearchParams(search)
+    return (
+      <VerifyEmail
+        session={session}
+        link={{
+          id: verifyParams['id'] ?? '',
+          hash: verifyParams['hash'] ?? '',
+          expires: query.get('expires') ?? '',
+          signature: query.get('signature') ?? '',
+        }}
+        appName={appName}
+        messages={registry.messages}
+        locale={locale}
+        onContinue={() => {
+          queryClient.clear()
+          setState({ kind: 'loading' })
+          setSessionCheck((n) => n + 1)
+          navigate('/', { replace: true, force: true })
+        }}
+      />
+    )
+  }
 
   if (state.kind === 'loading')
     return (
@@ -246,6 +353,7 @@ function AppRoot(props: StrutvaneAppProps): ReactElement {
         messages={registry.messages}
         locale={locale}
         {...(state.notice ? { notice: state.notice } : {})}
+        {...(passwordReset ? { forgotPasswordPath: FORGOT_PASSWORD_PATH } : {})}
         onSignedIn={(actor) => {
           queryClient.clear()
           setState({ kind: 'signed-in', actor })
@@ -274,6 +382,14 @@ function AppRoot(props: StrutvaneAppProps): ReactElement {
             queryClient.clear()
             setReauth(false)
             setState({ kind: 'signed-out' })
+          }}
+          onLeftImpersonation={() => {
+            // Signed out by the server: nothing seen as the other person may stay cached, and the
+            // admin starts again from the home page after signing in as themselves.
+            queryClient.clear()
+            setReauth(false)
+            setState({ kind: 'signed-out', notice: t('ui.impersonation.left') })
+            navigate('/', { replace: true, force: true })
           }}
         />
         {reauth ? (
@@ -315,6 +431,8 @@ interface SignedInProps extends StrutvaneAppProps {
   readonly credentials: RequestCredentials
   readonly onActor: (actor: SessionActor) => void
   readonly onSignedOut: () => void
+  /** The server ended the impersonation (and with it the session). */
+  readonly onLeftImpersonation: () => void
   readonly onUnauthenticated: () => void
 }
 
@@ -368,6 +486,38 @@ function SignedIn(props: SignedInProps): ReactElement {
     }
     props.onSignedOut()
   }
+  // An admin viewing the app as someone else must always see it, with a way out.
+  const impersonation = useQuery({
+    queryKey: ['strutvane', 'session', 'impersonation', actor.id],
+    enabled: auth && props.impersonation !== false,
+    queryFn: ({ signal }) => session.impersonation(signal),
+  })
+  const impersonated = impersonation.data ?? undefined
+  const [leaving, setLeaving] = useState(false)
+  // Leaving SIGNS OUT (auth answers 204 and ends the session). Like sign-out, the sign-in screen
+  // appears only once the server confirmed it; otherwise the banner stays and says so.
+  const leaveImpersonation = async (who: string) => {
+    setLeaving(true)
+    setHeaderError(undefined)
+    try {
+      await session.leaveImpersonation()
+    } catch {
+      setLeaving(false)
+      setHeaderError(t('ui.impersonation.leaveFailed', { user: who }))
+      return
+    }
+    props.onLeftImpersonation()
+  }
+  const stepUp = usePasswordConfirmation({
+    session,
+    messages: props.registry.messages,
+    locale: props.locale,
+  })
+  const { withPasswordConfirmation } = stepUp
+  const sessionValue: SessionContextValue = useMemo(
+    () => ({ client: session, actor, withPasswordConfirmation }),
+    [session, actor, withPasswordConfirmation],
+  )
   // A refused or failed switch (403, offline, 5xx) is shown in the header, never left as an
   // unhandled promise rejection; the select keeps showing the workspace that is still active.
   const { onActor } = props
@@ -576,6 +726,14 @@ function SignedIn(props: SignedInProps): ReactElement {
       topBar={topBar}
       main={
         <main id="sv-main" tabIndex={-1}>
+          {impersonated ? (
+            <ImpersonationBanner
+              t={t}
+              impersonation={impersonated}
+              leaving={leaving}
+              onLeave={(who) => void leaveImpersonation(who)}
+            />
+          ) : null}
           {headerError ? (
             <Alert tone="danger" role="alert">
               {headerError}
@@ -587,8 +745,7 @@ function SignedIn(props: SignedInProps): ReactElement {
     />
   )
 
-  if (!manifest.data) return shell
-  return (
+  const screen = manifest.data ? (
     <StrutvaneProvider
       api={api}
       manifest={manifest.data}
@@ -600,6 +757,37 @@ function SignedIn(props: SignedInProps): ReactElement {
       {palette}
       {helpOpen ? <ShortcutsHelp onClose={() => setHelpOpen(false)} /> : null}
     </StrutvaneProvider>
+  ) : (
+    shell
+  )
+  // Without auth there is no session to offer app screens.
+  if (!auth) return screen
+  return (
+    <SessionContext.Provider value={sessionValue}>
+      {screen}
+      {stepUp.dialog}
+    </SessionContext.Provider>
+  )
+}
+
+/** "You are using the app as …" with "Leave impersonation", above every page. */
+function ImpersonationBanner(props: {
+  readonly t: SignedInProps['t']
+  readonly impersonation: SessionImpersonation
+  readonly leaving: boolean
+  readonly onLeave: (who: string) => void
+}): ReactElement {
+  const { Alert, Button } = useSkins()
+  const { t, impersonation } = props
+  const who = impersonation.user.name || impersonation.user.email
+  const admin = impersonation.impersonator.name || impersonation.impersonator.email
+  return (
+    <Alert tone="warning" role="status" data-sv-part="impersonation">
+      {t('ui.impersonation.banner', { user: who, admin })}{' '}
+      <Button variant="secondary" disabled={props.leaving} onClick={() => props.onLeave(who)}>
+        {props.leaving ? t('ui.impersonation.leaving') : t('ui.impersonation.leave')}
+      </Button>
+    </Alert>
   )
 }
 

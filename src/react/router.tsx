@@ -234,12 +234,17 @@ export type LinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> & 
   readonly to: string
 }
 
-/** An in-app link: a real anchor that navigates without reloading on a plain left click. */
+/**
+ * An in-app link: a real anchor that navigates without reloading on a plain left click. Outside a
+ * {@link Router} (a screen such as `<SignIn>` used on its own) it is a plain anchor: the browser
+ * loads the page.
+ */
 export function Link({ to, onClick, children, ...rest }: LinkProps): ReactElement {
-  const { navigate } = useRouter()
+  const router = useOptionalRouter()
   const handle = (event: MouseEvent<HTMLAnchorElement>) => {
     onClick?.(event)
     if (
+      !router ||
       event.defaultPrevented ||
       event.button !== 0 ||
       event.metaKey ||
@@ -249,7 +254,7 @@ export function Link({ to, onClick, children, ...rest }: LinkProps): ReactElemen
     )
       return
     event.preventDefault()
-    navigate(to)
+    router.navigate(to)
   }
   return (
     <a href={to} onClick={handle} {...rest}>

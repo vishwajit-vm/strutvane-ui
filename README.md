@@ -28,7 +28,7 @@ This package is that UI's **behaviour**. It reads the resource manifest (`GET /.
 | `@strutvane/ui/design` | The Design contract: `defineDesign()`, `<DesignProvider>`, tokens, slot prop types, `designStylesheet()` | Yes (the provider) |
 | `@strutvane/ui/design/plain` | `plain`: the neutral fallback design | Yes |
 | `@strutvane/ui/testing` | `designConformance()` (vitest) and the reference app | Yes, plus vitest and axe-core |
-| `@strutvane/ui/core`, `@strutvane/ui` | Manifest client, list-query URL format, filter builder, validation, problems, messages, HTTP and session clients (with the CSRF header), the sidebar model, the shortcut rule, list preferences | No |
+| `@strutvane/ui/core`, `@strutvane/ui` | Manifest client, list-query URL format, filter builder, validation, problems, messages, HTTP and session clients (with the CSRF header), the step-up retry, the sidebar model, the shortcut rule, list preferences | No |
 
 Peer dependencies: **`@strutvane/framework`** (required: the shared contracts live in `@strutvane/framework/contracts`), React 19 and the TanStack packages for `./react`, vitest and axe-core for `./testing`. Node `>=24.3`.
 
@@ -59,6 +59,8 @@ export function App() {
 | `apiUrl` | (required) | API base, e.g. `/api/v1` (`VITE_API_URL`). Auth is called at `{apiUrl}/auth/*` and the manifest at the API's origin, `/.well-known/strutvane.json` (never under the API base). A relative `api/v1` is read from the site root |
 | `authUrl`, `manifestUrl` | `{apiUrl}/auth`, `{origin}/.well-known/strutvane.json` | Move one of them when the app serves it elsewhere; the others stay derived from `apiUrl` |
 | `tenancy` | `true` | `false` for an app without teams: no `{auth}/tenants` request |
+| `impersonation` | `true` | Ask auth for a running impersonation (`GET {auth}/user`) and show its banner; `false` never asks |
+| `passwordReset` | `true` | Auth has password reset on: sign-in links to `/forgot-password`, and `/forgot-password` and `/reset-password/:token` show their screens; `false` removes all three |
 | `appName` | `Strutvane` | Sidebar, document title and sign-in screen |
 | `design`, `brand`, `nonce` | plain, none, none | The design, the public override tokens (`brandHue`, `fontSans`, `radius`, `density`), the CSP nonce of the injected stylesheet. Ignored inside your own `<DesignProvider>` |
 | `routes` | `[]` | Your screens (`{ path, element, title?, icon?, group?, order? }`); they win over resource routes; those with a `title` join the sidebar |
@@ -68,7 +70,35 @@ export function App() {
 | `auth` | `true` | Use the `@strutvane/auth` session endpoints; `false` for an API without them |
 | `credentials`, `headers`, `xsrf`, `fetch` | | Transport: cookie policy, extra headers, CSRF settings (`false` for bearer APIs), a custom fetch |
 
-Routes: `/:resource`, `/:resource/new`, `/:resource/:key`, `/:resource/:key/edit`, where `:key` is the record's route key (a slug, decision #55) or its id.
+Routes: `/:resource`, `/:resource/new`, `/:resource/:key`, `/:resource/:key/edit`, where `:key` is the record's route key (a slug, decision #55) or its id, plus `/email/verify/:id/:hash` (the mailed verification link), `/forgot-password` and `/reset-password/:token` (password reset), all below.
+
+### Account flows (`@strutvane/auth`)
+
+- **Impersonation:** while an admin uses the app as someone else, a banner says so on every page, with **Leave impersonation**. Leaving **signs out**: auth answers `DELETE {auth}/impersonate` with 204 and ends the session (no session of the admin is made from it), so the app drops every cached record and shows the sign-in screen; the admin signs in again as themselves. A leave the server did not confirm keeps the banner and says so.
+- **Email verification:** the mailed link (`{appUrl}/email/verify/:id/:hash?expires&signature`) opens a screen with one button. Opening it changes nothing (mail scanners open every link); the button sends `POST {auth}/email/verify/:id/:hash?expires&signature` with the CSRF header. Expired and invalid links say so; `set-password` (the address was proven from another browser, so the earlier password was removed) links to `/reset-password/:token`.
+- **Forgot password:** sign-in links to `/forgot-password`: one email field; the button sends `POST {auth}/forgot-password` with the CSRF header. The answer is always the same "if an account exists for that address, we sent a link" message, for a known and an unknown address alike (auth answers both the same way, and the page does not depend on the address typed). A malformed address, 429 (the server's wait), a switched-off feature (404), 5xx and offline each have their message and keep the form.
+- **Reset password:** the mailed link (`{appUrl}/reset-password/:token`) opens a new-password + confirmation form, signed in or not. The two must match before anything is sent; then `POST {auth}/reset-password` `{ token, password }` (token in the body only, CSRF header, `referrerPolicy: 'strict-origin'` so the page address holding the token never reaches the API's logs). Auth's password rules come from the problem's `issues` and show on the field (catalog keys `ui.resetPassword.issue.<code>`, else the server's text). On success auth has signed the account out everywhere: the app replaces the link's URL in the history, asks who is signed in and shows sign-in with "password changed, sign in again". A wrong, used or expired link (`invalid_token`) says so and links to `/forgot-password`. The token is never rendered, logged or put in the title.
+- **Password confirmation (step-up):** creating a personal access token and registering a passkey may answer 423 `password_confirmation_required`. Inside `<StrutvaneApp>`, app screens wrap such calls in `useSession().withPasswordConfirmation()`: the app asks for the password (`POST {auth}/user/confirm-password`), keeps asking after a wrong one, and retries the action **once** after it is accepted. Cancel rejects with `PasswordConfirmationCancelledError`.
+
+```tsx
+import { useSession } from '@strutvane/ui/react'
+import { isPasswordConfirmationCancelled } from '@strutvane/ui'
+
+function NewToken() {
+  const { client, withPasswordConfirmation } = useSession()
+  const create = async () => {
+    try {
+      const { plainText } = await withPasswordConfirmation(() => client.createApiToken({ name: 'CI' }))
+      // show plainText once
+    } catch (error) {
+      if (!isPasswordConfirmationCancelled(error)) throw error
+    }
+  }
+  return <button type="button" onClick={() => void create()}>New token</button>
+}
+```
+
+Outside `<StrutvaneApp>`, `usePasswordConfirmation({ session, messages })` gives the same prompt, and `withPasswordConfirmation(action, confirm)` in `@strutvane/ui/core` is the framework-free retry.
 
 ## Designs
 
@@ -117,7 +147,7 @@ It checks every slot, WCAG AA contrast for every token pair in both themes (at e
 - Writes send `X-XSRF-TOKEN` from the `XSRF-TOKEN` cookie (decision #17). Reads are retried twice on no answer or a 5xx; writes never are.
 - Problems are never shown raw: friendly catalogue messages, a trace reference for 5xx, a clear message for `write_cancelled` (#103). Codes are lowercase `snake_case` (#68, #123); catalogue keys use the lowercase code.
 - A crashing cell or widget is contained to itself (error boundaries).
-- Sign-out shows the sign-in screen only after the server confirmed it.
+- Sign-out shows the sign-in screen only after the server confirmed it; so does leaving an impersonation.
 
 **Accessibility (WCAG 2.2 AA is release-blocking):** real tables with captions and `aria-sort`, labelled landmarks, focus management on page changes and in dialogs, polite announcements, and axe in the test suite on every screen.
 
