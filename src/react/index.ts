@@ -59,7 +59,13 @@ export {
   ResetPassword,
   type ResetPasswordProps,
 } from './ResetPassword.tsx'
-export { detailFields, ResourceDetail, type ResourceDetailProps } from './ResourceDetail.tsx'
+export {
+  detailFields,
+  type RelatedList,
+  ResourceDetail,
+  type ResourceDetailProps,
+  relatedLists,
+} from './ResourceDetail.tsx'
 export {
   emptyValue,
   type FormField,

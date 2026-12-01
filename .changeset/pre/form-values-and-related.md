@@ -1,0 +1,11 @@
+---
+"@strutvane/ui": minor
+---
+
+Forms send what the API accepts, and detail pages show related records (acceptance run of 2026-12-01, an app from `npm create strutvane@latest`).
+
+- **Foreign keys are numbers (F-03).** The relation select sent `"customer_id":"12"`, which the API refuses (422), so no record with a belongsTo could be created or edited. Every value now goes through one coercion step, `toApiValue()` (core), for every field kind: integer and foreign-key fields (`schema.type: "integer"`) become numbers (never past 2^53), booleans `true`/`false`, dates `YYYY-MM-DD`, datetimes UTC instants (`Z`), JSON object/array text parsed, decimals kept exact. Values that can't be coerced are passed on unchanged, so validation names them. An edit compares coerced values, so the select's `"12"` for a stored `12` is not a change.
+- **Empty fields are left out on create (F-04).** Empty optional inputs were sent as `null`, which a NOT NULL column with a default refuses (`stock`, `lifetime_cents`, an enum left on "Select…"). `buildPayload()` (core) now omits empty fields on create so the column default applies; a nullable field cleared after a prefilled default is sent as `null`. Edits still send only changed fields; a cleared nullable field is `null`, and clearing a NOT NULL field now says "required" before anything is sent.
+- **Defaults prefill the create form (F-08).** The form starts from each field's JSON Schema `default` (`field.schema.default`) when the manifest carries one; defaults that don't fit the field (an enum value not in the list, a SQL expression) are ignored. Framework 0.2.0-next.4 does not send defaults yet, so until it does, booleans start unchecked and are saved as shown.
+- **Related records on detail pages (F-19).** A record's page lists the records of every resource whose belongsTo points at it (a customer's orders, `filter[customer_id][eq]=12`), derived from the manifest's foreign keys because it has no hasMany fields; explicit `hasMany` fields work as before, without duplicates. belongsTo values link to the related record when the viewer may open it. New `relatedLists()`.
+- New core exports: `toApiValue`, `buildPayload`, `fieldDefault`, `initialFieldValue`, `emptyFieldValue`, `effectiveRequired`, `isBlank`, `isIntegerField`, type `PayloadField`.
