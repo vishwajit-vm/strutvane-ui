@@ -1,3 +1,71 @@
+# NEXT: ui `fix/form-values` (from `main` 2cbf71b = 0.2.0-next.2), updated 2026-12-01
+
+The ui defects of the acceptance run of 2026-12-01 (hub-side report:
+`packages/_work/_acceptance/ACCEPTANCE-2026-12-01.md`, app from `npm create strutvane@latest`,
+ui 0.2.0-next.2 + framework 0.2.0-next.4). Version bumped to **0.2.0-next.3** (changeset
+`form-values-and-related.md`, `npx changeset version`).
+
+## Done
+1. **F-03 (blocker) foreign keys sent as text.** Cause: `<select>` yields strings and the form sent
+   widget values as they were; the API's `z.number().int()` refused `"12"`. Fix: new
+   `src/core/form-values.ts`, the ONE place that decides what is sent: `toApiValue(field, value)`
+   coerces every kind (integer/bigInteger/foreign keys with `schema.type: "integer"` → number, safe
+   range only; float → number; decimal text kept exact (API accepts number or decimal text);
+   boolean → boolean; date → `YYYY-MM-DD`; datetime → UTC `Z` instant (zod `iso.datetime()` refuses
+   offsets); JSON object/array text → parsed; enum/text → string; blank → null; uncoercible values
+   passed through so validation names them). Edit compares coerced values.
+2. **F-04 (blocker) `null` for NOT NULL columns with a default.** Cause: the form sent every field,
+   `null` when empty. Fix: `buildPayload()`: on create empty fields are omitted (column default
+   applies); a nullable field cleared after a prefilled default is sent as `null`. Edit sends only
+   changed fields (PATCH is partial, checked in framework `schemaFromMetadata` mode `update`); a
+   cleared nullable field → `null`; clearing a NOT NULL field the record has a value for →
+   client "required" before sending (`effectiveRequired`).
+3. **F-08 (medium) defaults ignored.** The UI now prefills from `field.schema.default` (standard JSON
+   Schema keyword, no contract change), vetted per type (`fieldDefault`). **Upstream gap:** framework
+   0.2.0-next.4 `buildAppManifest` (`src/http/app/manifest.ts`, `fullField` / `schemaOf`) drops
+   `resources.json`'s `default`, so in a real app F-08 stays visible until the framework adds
+   `default` to the field's `schema` (e.g. `{ type: 'boolean', default: true }`). Until then
+   booleans start unchecked and are saved as shown (no hidden default).
+4. **F-19 (low) related records.** The manifest has no hasMany fields (resources.json `relations`
+   has them; the manifest does not pass them on). `relatedLists()` derives the inverse of every
+   belongsTo pointing at the resource (plus explicit hasMany fields, de-duplicated), shown as an
+   embedded list filtered `filter[<fk>][eq]=<id>` (only if the actor may list the child and the FK
+   allows `eq`). belongsTo values on detail pages link to `/<target>/<id>` when the actor may view
+   the target. No `?include=` needed.
+- Tests: `test/core/form-values.test.ts` (every kind, against a port of the framework's write
+  validation; fast-check property for integers), `test/form-acceptance.test.tsx` (the acceptance
+  repro on the real manifest + `StrictApi`), `test/detail-related.test.tsx`. Fixtures:
+  `test/fixtures/acc-app-manifest.ts` (manifest produced by framework next.4's own
+  `buildAppManifest` from the acceptance app's resources.json), `acc-app-resources.ts` (column
+  metadata incl. defaults), `strict-api.ts`. Before the fix: 11 of 14 acceptance tests and 5 of 6
+  related-record tests fail; the core tests import the new module.
+- Docs: README (Forms, Detail pages), changeset, this file.
+
+## Results
+2026-12-01, Windows 11, Node 24.21.0, npm 11.19.0 (agent-reported until the coordinator re-runs):
+- `npm ci` OK; `npm run ci` 3x in a row green (15:29-15:32): each exit 0, **40 files, 651 passed**,
+  0 failed, tsc no errors; coverage 97.21 / 93.2 / 96.8 / 98.49; tsdown build OK.
+  (Baseline on 0.2.0-next.2: 37 files, 583 passed.)
+- `check-code-rules.mjs` OK; `check-package.mjs` 41 files OK.
+- Failures on the way: a first gate series failed lint only (CRLF line endings written by an edit
+  script; converted to LF, no code change); a second series was stopped by me to add the
+  duplicate-label rule for related lists, then restarted from zero.
+
+## Not done / next
+1. Framework (other repo, not touched): emit `schema.default` from resources.json `default`
+   (F-08 needs it), optionally `hasMany` fields from resources.json `relations`, and a decimal
+   schema. Also F-12 (`Warehous`) shows in the fixture.
+2. Coordinator: re-run `npm ci` + `npm run ci` 3x, merge by PR, release 0.2.0-next.3.
+
+## How to verify
+```bash
+npm ci
+npm run ci                                   # 3x in a row
+npx vitest run test/form-acceptance.test.tsx test/core/form-values.test.ts test/detail-related.test.tsx
+```
+
+---
+
 # NEXT: ui `fix/demo` (from `main` f802ccb), updated 2026-11-27
 
 The demo acceptance run's ui items (hub-side report: `strutvane-demo/ACCEPTANCE.md`) plus the UI

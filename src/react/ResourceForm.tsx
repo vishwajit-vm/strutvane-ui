@@ -21,8 +21,13 @@
  *    unknown (network error, 5xx, 429), replaced after success or a definitive 4xx answer.
  *
  * Read-only rules: `readOnly` fields are hidden on create and shown read-only on edit; `writeOnce`
- * fields are editable on create and read-only on edit. Read-only values are never submitted, and
- * edit mode sends only the fields that changed (a partial `PATCH`).
+ * fields are editable on create and read-only on edit. Read-only values are never submitted.
+ *
+ * What is sent is decided in ONE place, `core/form-values.ts` (`buildPayload` / `toApiValue`):
+ * every value is coerced to its field's type (a relation select's `"12"` becomes `12`), empty
+ * fields are omitted on create so column defaults apply (never `null` for a NOT NULL column), and
+ * edit mode sends only the fields that changed (a partial `PATCH`). The create form starts from
+ * the manifest's defaults (`field.schema.default`) when it carries them.
  *
  * @module
  */
@@ -44,6 +49,13 @@ import {
   useRef,
   useState,
 } from 'react'
+import {
+  buildPayload,
+  effectiveRequired,
+  emptyFieldValue,
+  initialFieldValue,
+  isBlank,
+} from '../core/form-values.ts'
 import { createIdempotencyKey } from '../core/ids.ts'
 import { fieldDomId, firstInvalidField, routeIssues, uniqueMessages } from '../core/issues.ts'
 import {
@@ -135,11 +147,13 @@ export function formFields(resource: ResourceDescriptor, mode: Mode): FormField[
     .map((f) => ({ field: f, readOnly: f.readOnly || (mode === 'edit' && f.writeOnce) }))
 }
 
-/** The value of an untouched field. */
+/**
+ * The value of an untouched field with no default (`false` for booleans, `[]` for arrays, else
+ * `null`). The form itself starts from {@link initialFieldValue}, which prefers the manifest's
+ * default.
+ */
 export function emptyValue(field: FieldDescriptor): unknown {
-  if (field.type === 'array') return []
-  if (field.type === 'boolean') return false
-  return null
+  return emptyFieldValue(field)
 }
 
 /** Field names in visual order, expanding array items (`lines`, `lines[0].description`, …). */
@@ -156,11 +170,6 @@ export function orderedFieldNames(fields: readonly FieldDescriptor[], values: Va
     }
   }
   return names
-}
-
-/** Same value? (Structural, for plain JSON values: decides which fields an edit changed.) */
-function sameValue(a: unknown, b: unknown): boolean {
-  return a === b || JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 }
 
 /**
@@ -233,7 +242,21 @@ function ResourceFormInner({
   const queryClient = useQueryClient()
   const ids = useId()
   const mode: Mode = recordId === undefined ? 'create' : 'edit'
-  const fields = useMemo(() => formFields(resource, mode), [resource, mode])
+  // In edit mode a NOT NULL field the record has a value for is required: clearing it could only
+  // be refused by the API. (A value the record lacks, e.g. not returned to this actor, stays
+  // optional: it is unchanged, so it is never sent and must not block saving other fields.)
+  const fields = useMemo(
+    () =>
+      formFields(resource, mode).map(({ field, readOnly }) => ({
+        field: {
+          ...field,
+          required:
+            field.required || (effectiveRequired(field, mode) && !isBlank(initial?.[field.name])),
+        },
+        readOnly,
+      })),
+    [resource, mode, initial],
+  )
   const descriptors = useMemo(() => fields.map((f) => f.field), [fields])
   const [banner, setBanner] = useState<readonly string[]>([])
   const bannerRef = useRef<HTMLDivElement>(null)
@@ -281,7 +304,13 @@ function ResourceFormInner({
 
   const defaultValues = useMemo<Values>(() => {
     const v: Values = {}
-    for (const { field } of fields) v[field.name] = initial?.[field.name] ?? emptyValue(field)
+    // Edit: the record's value (defaults never apply to an existing record). Create: the
+    // manifest's default, else the empty value.
+    for (const { field } of fields)
+      v[field.name] =
+        initial === undefined
+          ? initialFieldValue(field, undefined)
+          : (initial[field.name] ?? emptyFieldValue(field))
     return v
   }, [fields, initial])
 
@@ -311,12 +340,7 @@ function ResourceFormInner({
 
   const submit = async (value: Values) => {
     setBanner([])
-    const payload: Values = {}
-    for (const { field, readOnly } of fields) {
-      if (readOnly) continue
-      if (mode === 'edit' && sameValue(value[field.name], defaultValues[field.name])) continue
-      payload[field.name] = value[field.name]
-    }
+    const payload = buildPayload(fields, value, defaultValues, mode)
     idempotencyKey.current ??= createIdempotencyKey()
     const options = { idempotencyKey: idempotencyKey.current }
     try {

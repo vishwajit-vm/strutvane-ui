@@ -123,6 +123,10 @@ It checks every slot, WCAG AA contrast for every token pair in both themes (at e
 
 ## What you get
 
+**Detail pages**
+- Every field, with belongsTo values linking to the related record (when the viewer may open it).
+- **Related records**: each resource whose belongsTo points at this one gets a small list under the record (a customer's orders), filtered by the foreign key, permission-aware like every list. Explicit `hasMany` fields in the manifest work the same way.
+
 **Navigation**
 - A sidebar from the manifest: one entry per resource the viewer may list, grouped, ordered (`order`, then A to Z, ungrouped first), with badges; a drawer on phones.
 - **Breadcrumbs** and **Back** on every page: Back returns to the list with its page, filters and sort (they live in the URL); on a direct link it goes to the parent page instead of leaving the app.
@@ -138,6 +142,8 @@ It checks every slot, WCAG AA contrast for every token pair in both themes (at e
 
 **Forms**
 - Widgets per field type (decimals keep what you typed; datetimes in your time zone; JSON as JSON; a searchable, paginated relation picker).
+- **What is sent matches the API's types**, decided in one place (`buildPayload` / `toApiValue` in `@strutvane/ui/core`): a relation select's `"12"` goes out as `12`, booleans as `true`/`false`, dates as `YYYY-MM-DD`, datetimes as UTC instants, JSON as parsed JSON, decimals as you typed them. On **create**, empty fields are left out so column defaults apply (never `null` for a NOT NULL column); on **edit**, only changed fields are sent, a cleared nullable field as `null`, and clearing a NOT NULL field says "required" before sending.
+- The create form starts from each field's **default** when the manifest carries one (JSON Schema `default` in `field.schema`, e.g. `{ "type": "boolean", "default": true }`).
 - Client validation from the manifest; server 422 issues land on the right field (`path`, then `field`, decision #118); every code is lowercase `snake_case`, as framework 0.2 sends them (#123).
 - The **unsaved-changes guard**: leaving a changed form (a link, Back, Escape, the browser's Back) asks first; reload and close use the browser's prompt.
 - One submission at a time; idempotency keys reused while the outcome is unknown.
