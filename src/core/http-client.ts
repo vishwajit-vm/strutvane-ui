@@ -33,7 +33,7 @@ import { type XsrfOptions, xsrfHeaders } from './xsrf.ts'
 
 /** Options for {@link createHttpClient}. */
 export interface HttpClientOptions {
-  /** API base URL, e.g. `https://api.example.com/api/v1`. Resource paths are appended to it. */
+  /** API base URL, e.g. `https://api.example.com/api`. Resource paths are appended to it. */
   readonly baseUrl: string
   /** Custom fetch (tests, SSR, instrumentation). Defaults to the global `fetch`. */
   readonly fetch?: typeof globalThis.fetch

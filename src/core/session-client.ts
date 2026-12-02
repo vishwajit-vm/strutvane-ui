@@ -1,6 +1,6 @@
 /**
  * The session client: sign-in, sign-out, the current actor and tenant switching, against the auth
- * endpoints a Strutvane API serves under its base path (`/api/v1/auth/*`, `@strutvane/auth`), or
+ * endpoints a Strutvane API serves under its base path (`/api/auth/*`, `@strutvane/auth`), or
  * at `authUrl` when auth answers elsewhere. Also the account calls the UI drives itself: leaving an
  * impersonation, confirming an email address from its link, asking for a password-reset link and
  * setting a new password with it, confirming the password (step-up), creating a personal access
@@ -106,7 +106,7 @@ export interface PasskeySummary {
 
 /** Options for {@link createSessionClient}. */
 export interface SessionClientOptions {
-  /** API base URL, e.g. `/api/v1` or `https://api.example.com/api/v1`. */
+  /** API base URL, e.g. `/api` or `https://api.example.com/api`. */
   readonly apiUrl: string
   /** Where auth answers, when not at `{apiUrl}/auth` (e.g. `https://id.example.com/auth`). */
   readonly authUrl?: string

@@ -5,11 +5,11 @@
  * import { StrutvaneApp } from '@strutvane/ui/react'
  * import { crisp } from '@strutvane/design-crisp'
  * export function App() {
- *   return <StrutvaneApp apiUrl="/api/v1" appName="Acme" design={crisp} brand={{ brandHue: 150 }} />
+ *   return <StrutvaneApp apiUrl="/api" appName="Acme" design={crisp} brand={{ brandHue: 150 }} />
  * }
  * ```
  *
- * One setting gives every URL (UI-1, see core/endpoints.ts): the API at `apiUrl` (`/api/v1`), auth
+ * One setting gives every URL (UI-1, see core/endpoints.ts): the API at `apiUrl` (`/api`), auth
  * at `{apiUrl}/auth`, and the manifest at the API's origin (`/.well-known/strutvane.json`), never
  * under the API base. `authUrl` and `manifestUrl` override one of them.
  *
@@ -109,7 +109,7 @@ import { VERIFY_EMAIL_PATH, VerifyEmail } from './VerifyEmail.tsx'
 
 /** Props of {@link StrutvaneApp}. */
 export interface StrutvaneAppProps {
-  /** API base URL, e.g. `/api/v1` (`VITE_API_URL`). A relative `api/v1` is read from the site root. */
+  /** API base URL, e.g. `/api` (`VITE_API_URL`). A relative `api` is read from the site root. */
   readonly apiUrl: string
   /** Where `@strutvane/auth` answers. Default: `{apiUrl}/auth`. */
   readonly authUrl?: string
