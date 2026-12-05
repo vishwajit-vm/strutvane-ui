@@ -1,5 +1,15 @@
 # @strutvane/ui
 
+## 0.3.0
+
+### Minor Changes
+
+- Works with `@strutvane/framework` 0.3 (peer `^0.3.0`). Versions are plain 0.x from now on (0.3.0, 0.3.1, …), no more `-next.N` pre-releases. Design packages must accept `@strutvane/ui` 0.3 in their peer range.
+
+### Patch Changes
+
+- 3978f48: The default API base is `/api`, like Laravel and the framework's routing default (decision of 2026-12-02): `DEFAULT_API_URL` is `/api` (it was `/api/v1`), so an empty `apiUrl` calls the API at `/api`, auth at `/api/auth/*`. The README and examples use `/api`. A versioned base (`apiUrl="/api/v1"`) still works as before; every URL still comes from `apiUrl` (or `authUrl` / `manifestUrl`) and the manifest, never from a literal.
+
 ## 0.2.0-next.3
 
 ### Minor Changes

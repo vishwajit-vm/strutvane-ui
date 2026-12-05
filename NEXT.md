@@ -1,3 +1,12 @@
+# 0.3.0 on this branch (2026-12-05)
+
+- Version **0.3.0**: changesets left pre mode (decision #137, plain 0.x); peer
+  `@strutvane/framework` `^0.3.0`, dev dependency the published `0.3.0`. Changeset
+  `framework-0-3.md` (minor) plus `api-prefix-laravel.md`, both in CHANGELOG 0.3.0.
+- **Blocker outside this repo:** published design-crisp/vivid 0.2.0-next.1 peer on
+  `@strutvane/ui ^0.2.0-next.1`, which excludes 0.3.0: they need a release (peer `^0.3.0`)
+  in the same train, or apps with a UI fail `npm install` (ERESOLVE).
+
 # fix/api-prefix-laravel: default API base `/api`, like Laravel (2026-12-02)
 
 Decision of the lead (2026-12-02): generated apps serve their API under `/api`, exactly like
