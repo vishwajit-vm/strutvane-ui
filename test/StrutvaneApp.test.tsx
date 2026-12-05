@@ -119,6 +119,15 @@ const settled = async (server: FakeServer) => {
   )
 }
 
+/** A link in the sidebar (the home page lists the same sections, so links are scoped). */
+const navLink = (name: string): Promise<HTMLElement> =>
+  // Looked up again on every try: the shell re-renders (a new <nav>) when a workspace is chosen.
+  waitFor(() =>
+    within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', {
+      name,
+    }),
+  )
+
 const app = (server: FakeServer, extra: Partial<Parameters<typeof StrutvaneApp>[0]> = {}) =>
   render(<StrutvaneApp apiUrl="/api/v1" appName="Northwind" fetch={server.fetch} {...extra} />)
 
@@ -182,11 +191,53 @@ describe('<StrutvaneApp>', () => {
         throw new Error(`${String(e)} | ${server.calls.join(', ')} | ${document.body.textContent}`)
       })
     await waitFor(() => expect(server.calls).toContain('POST /api/v1/auth/switch-tenant'))
-    expect(await screen.findByRole('link', { name: 'Customers' })).toHaveAttribute(
+    expect(await navLink('Customers')).toHaveAttribute('href', '/customers')
+    expect(await axeViolations(container)).toEqual([])
+  })
+
+  it('G-02: signing in at /login lands on the home page, never on "does not exist"', async () => {
+    window.history.replaceState(null, '', '/login')
+    const server = fakeServer({ tenants: 0 })
+    app(server, { tenancy: false })
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText('Email'), 'owner@acme.test')
+    await user.type(screen.getByLabelText('Password'), 'correct-password')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('heading', { name: 'Welcome to Northwind' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/')
+    expect(screen.queryByText(/does not exist, or you do not have access/)).toBeNull()
+  })
+
+  it('G-02: /login while signed in goes to the home page (replacing the entry); an app route at /login wins', async () => {
+    window.history.replaceState(null, '', '/login')
+    const server = fakeServer({ signedIn: true })
+    const first = app(server, { tenancy: false })
+    expect(await screen.findByRole('heading', { name: 'Welcome to Northwind' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/')
+    first.unmount()
+    window.history.replaceState(null, '', '/login')
+    app(fakeServer({ signedIn: true }), {
+      tenancy: false,
+      routes: [{ path: '/login', element: <h1>Custom login page</h1> }],
+    })
+    expect(await screen.findByRole('heading', { name: 'Custom login page' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/login')
+  })
+
+  it('F-17: the home page links to every section the person can open', async () => {
+    const server = fakeServer({ signedIn: true })
+    app(server, {
+      tenancy: false,
+      routes: [{ path: '/reports', title: 'Reports', element: <h1>Revenue report</h1> }],
+    })
+    const home = await screen.findByRole('region', { name: 'Welcome to Northwind' })
+    expect(await within(home).findByRole('link', { name: 'Customers' })).toHaveAttribute(
       'href',
       '/customers',
     )
-    expect(await axeViolations(container)).toEqual([])
+    expect(within(home).getByRole('link', { name: 'Reports' })).toHaveAttribute('href', '/reports')
+    // The home page does not link to itself.
+    expect(within(home).queryByRole('link', { name: 'Home' })).toBeNull()
   })
 
   it('shows the server wait after too many attempts', async () => {
@@ -213,7 +264,7 @@ describe('<StrutvaneApp>', () => {
     })
     const user = userEvent.setup()
     await settled(server)
-    await user.click(await screen.findByRole('link', { name: 'Customers' }))
+    await user.click(await navLink('Customers'))
     expect(window.location.pathname).toBe('/customers')
     await user.click(await screen.findByRole('button', { name: 'Open Acme GmbH' }))
     expect(window.location.pathname).toBe('/customers/c1')
@@ -221,7 +272,7 @@ describe('<StrutvaneApp>', () => {
     expect(screen.getByText('Region')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Edit' }))
     expect(window.location.pathname).toBe('/customers/c1/edit')
-    await user.click(screen.getByRole('link', { name: 'Reports' }))
+    await user.click(await navLink('Reports'))
     expect(await screen.findByRole('heading', { name: 'Revenue report' })).toBeInTheDocument()
     window.history.pushState(null, '', '/secrets')
     window.dispatchEvent(new PopStateEvent('popstate'))
@@ -420,11 +471,11 @@ describe('URLs built from record ids and manifest paths', () => {
     }
     app(server)
     const user = userEvent.setup()
-    const partners = await screen.findByRole('link', { name: 'Partners' })
+    const partners = await navLink('Partners')
     expect(partners.getAttribute('href')).toBe('/evil.example/partners')
     expect(partners.getAttribute('href')?.startsWith('//')).toBe(false)
     await settled(server)
-    await user.click(await screen.findByRole('link', { name: 'Accounts' }))
+    await user.click(await navLink('Accounts'))
     expect(window.location.pathname).toBe('/admin/accounts')
     expect(await screen.findByRole('table', { name: 'Accounts' })).toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: 'Open Acme GmbH' }))
@@ -440,7 +491,7 @@ describe('focus on navigation', () => {
     app(server)
     const user = userEvent.setup()
     await settled(server)
-    const first = await screen.findByRole('link', { name: 'Customers' })
+    const first = await navLink('Customers')
     expect(document.activeElement).toBe(document.body) // the first load does not steal focus
     await user.click(first)
     await screen.findByRole('table', { name: 'Customers' })

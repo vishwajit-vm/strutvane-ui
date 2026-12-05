@@ -214,7 +214,11 @@ describe('impersonation: leaving signs out', () => {
       ),
     )
     expect(screen.queryByRole('button', { name: 'Leave impersonation' })).toBeNull()
-    await userEvent.setup().click(screen.getByRole('link', { name: 'Customers' }))
+    await userEvent.setup().click(
+      within(screen.getByRole('navigation', { name: 'Main navigation' })).getByRole('link', {
+        name: 'Customers',
+      }),
+    )
     expect(await screen.findByText('Acme GmbH')).toBeInTheDocument()
     expect(await screen.findByText('Globex Inc')).toBeInTheDocument()
   })
