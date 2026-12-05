@@ -65,12 +65,12 @@ export function App() {
 | `design`, `brand`, `nonce` | plain, none, none | The design, the public override tokens (`brandHue`, `fontSans`, `radius`, `density`), the CSP nonce of the injected stylesheet. Ignored inside your own `<DesignProvider>` |
 | `routes` | `[]` | Your screens (`{ path, element, title?, icon?, group?, order? }`); they win over resource routes; those with a `title` join the sidebar |
 | `sidebar`, `can` | none | Pages added by packages (`{ name, label, path, icon, group, order, badge?, permission }`), shown when `can(permission)` is true |
-| `home` | a welcome | What `/` shows |
+| `home` | a welcome with a link to every section | What `/` shows; signing in at `/login` lands here |
 | `overrides`, `locale` | | Widgets, cells and messages (L1/L2) |
 | `auth` | `true` | Use the `@strutvane/auth` session endpoints; `false` for an API without them |
 | `credentials`, `headers`, `xsrf`, `fetch` | | Transport: cookie policy, extra headers, CSRF settings (`false` for bearer APIs), a custom fetch |
 
-Routes: `/:resource`, `/:resource/new`, `/:resource/:key`, `/:resource/:key/edit`, where `:key` is the record's route key (a slug, decision #55) or its id, plus `/email/verify/:id/:hash` (the mailed verification link), `/forgot-password` and `/reset-password/:token` (password reset), all below.
+Routes: `/` (home), `/login` (signed out, every path shows the sign-in screen in place, so a deep link opens its page after signing in; signed in, `/login` replaces itself with `/`, unless one of your `routes` claims it), `/:resource`, `/:resource/new`, `/:resource/:key`, `/:resource/:key/edit`, where `:key` is the record's route key (a slug, decision #55) or its id, plus `/email/verify/:id/:hash` (the mailed verification link), `/forgot-password` and `/reset-password/:token` (password reset), all below.
 
 ### Account flows (`@strutvane/auth`)
 

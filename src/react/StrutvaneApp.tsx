@@ -107,6 +107,20 @@ import { ToastProvider } from './toasts.tsx'
 import type { UiOverrides, UiRegistry } from './types.ts'
 import { VERIFY_EMAIL_PATH, VerifyEmail } from './VerifyEmail.tsx'
 
+/**
+ * The sign-in page's address (Laravel's `/login`). Signed out, every path shows the sign-in
+ * screen in place (so a deep link opens its page after signing in); this path has no page of its
+ * own, so once someone is signed in it hands over to the home page instead of "not found" (G-02).
+ * An app route at the same path wins, like app routes win over resource routes.
+ */
+const SIGN_IN_PATH = '/login'
+
+/** Whether `pathname` is the sign-in path and no app route claims it. */
+function isSignInPath(pathname: string, routes: readonly RouteDefinition[] | undefined): boolean {
+  if (!matchPath(SIGN_IN_PATH, pathname)) return false
+  return !(routes ?? []).some((route) => matchPath(route.path, pathname))
+}
+
 /** Props of {@link StrutvaneApp}. */
 export interface StrutvaneAppProps {
   /** API base URL, e.g. `/api` (`VITE_API_URL`). A relative `api` is read from the site root. */
@@ -275,6 +289,13 @@ function AppRoot(props: StrutvaneAppProps): ReactElement {
   useEffect(() => {
     document.title = appName
   }, [appName])
+
+  // Signed in on the sign-in page (just signed in there, or opened it again): go home, replacing
+  // the entry so Back never returns to a sign-in form for someone already signed in.
+  const onSignInPath = state.kind === 'signed-in' && isSignInPath(pathname, props.routes)
+  useEffect(() => {
+    if (onSignInPath) navigate('/', { replace: true })
+  }, [onSignInPath, navigate])
 
   // Password reset: the request screen and the mailed link's screen, whoever is signed in (the link
   // proves the mailbox, not a session). Matched before the session gate, like email verification.
@@ -871,6 +892,8 @@ function Pages(
   for (const route of props.routes ?? []) {
     if (matchPath(route.path, pathname)) return <>{route.element}</>
   }
+  // On its way to the home page (see AppRoot): never flash "not found" for the sign-in path.
+  if (isSignInPath(pathname, props.routes)) return <p aria-live="polite">{t('ui.app.loading')}</p>
   const segments = pathname.split('/').filter(Boolean)
   if (segments.length === 0) return <>{props.home ?? <Welcome {...props} />}</>
   const notice = (picture: ReactNode, text: string) => (
@@ -962,17 +985,32 @@ function Pages(
   )
 }
 
-/** The default home page: a welcome that points at the sidebar (the sections live there). */
+/**
+ * The default home page (`/`, where signing in lands): a welcome and a link to every section the
+ * person can open (the same entries as the sidebar, so permissions and package pages match).
+ * Behaviour only: the design styles the card and the list through their `data-sv-part` hooks.
+ */
 function Welcome(props: {
   readonly appName: string
   readonly t: SignedInProps['t']
+  readonly entries: readonly SidebarEntry[]
 }): ReactElement {
   const { Card } = useSkins()
+  const sections = props.entries.filter((entry) => entry.path !== '/')
   return (
     <section aria-labelledby="sv-welcome" data-sv-part="home">
       <h1 id="sv-welcome">{props.t('ui.app.welcome', { app: props.appName })}</h1>
       <Card>
         <p>{props.t('ui.app.chooseSection')}</p>
+        {sections.length > 0 ? (
+          <ul data-sv-part="home-sections">
+            {sections.map((entry) => (
+              <li key={entry.path}>
+                <Link to={entry.path}>{entry.label}</Link>
+              </li>
+            ))}
+          </ul>
+        ) : null}
       </Card>
     </section>
   )
