@@ -1,3 +1,31 @@
+# 0.3.0 on this branch (2026-12-05)
+
+- Version **0.3.0**: changesets left pre mode (decision #137, plain 0.x); peer
+  `@strutvane/framework` `^0.3.0`, dev dependency the published `0.3.0`. Changeset
+  `framework-0-3.md` (minor) plus `api-prefix-laravel.md`, both in CHANGELOG 0.3.0.
+- **Blocker outside this repo:** published design-crisp/vivid 0.2.0-next.1 peer on
+  `@strutvane/ui ^0.2.0-next.1`, which excludes 0.3.0: they need a release (peer `^0.3.0`)
+  in the same train, or apps with a UI fail `npm install` (ERESOLVE).
+
+# fix/api-prefix-laravel: default API base `/api`, like Laravel (2026-12-02)
+
+Decision of the lead (2026-12-02): generated apps serve their API under `/api`, exactly like
+Laravel (not `/api/v1`, the 2026-11-30 demo setting).
+
+- Checked: `src/` has no hard-coded API URL. Every request URL comes from `apiUrl` (or
+  `authUrl` / `manifestUrl`) through `resolveEndpoints()`, and resource paths from the manifest.
+  The only literal was the fallback `DEFAULT_API_URL`, now `/api` (was `/api/v1`).
+- TSDoc examples (`endpoints.ts`, `http-client.ts`, `session-client.ts`, `StrutvaneApp.tsx`,
+  `DesignProvider.tsx`) and the README use `/api`; a relative `api` is read from the site root.
+- `test/core/endpoints.test.ts`: the contract is `/api` → `/api/auth` (and `DEFAULT_API_URL` is
+  `/api`); a versioned base `/api/v1` → `/api/v1/auth` still works. The other tests pass an
+  explicit `apiUrl="/api/v1"`; they still prove "URLs follow apiUrl" and
+  were left as they are (follow-up if wanted: move them to `/api` in one sweep).
+- Item 4 of the older list below (test kit `basePath: '/api'` vs `/api/v1`) is now moot: `/api`
+  is the decided base, so the test kit and the designs already match.
+- Changeset `.changeset/api-prefix-laravel.md` (patch). Gate `npm ci` + `npm run ci`: green,
+  40 files, 651 tests.
+
 # NEXT: ui `fix/form-values` (from `main` 2cbf71b = 0.2.0-next.2), updated 2026-12-01
 
 The ui defects of the acceptance run of 2026-12-01 (hub-side report:

@@ -1,6 +1,6 @@
 /**
  * UI-1 / AUTH-1 (demo acceptance run): one API setting gives the API, auth and manifest URLs, and
- * they follow the URL contract: the API at `/api/v1`, auth at `{api}/auth`, the manifest at the
+ * they follow the URL contract: the API at `/api` (like Laravel), auth at `{api}/auth`, the manifest at the
  * API's ORIGIN (`/.well-known/strutvane.json`), never under the API base.
  */
 import { describe, expect, it } from 'vitest'
@@ -14,17 +14,18 @@ import {
 const PAGE = 'https://acme.test/customers/42?tab=notes#top'
 
 describe('resolveEndpoints', () => {
-  it('the contract: /api/v1 → auth under it, the manifest at the origin', () => {
-    expect(resolveEndpoints({ apiUrl: '/api/v1', pageUrl: PAGE })).toEqual({
-      api: 'https://acme.test/api/v1',
-      auth: 'https://acme.test/api/v1/auth',
+  it('the contract: /api (like Laravel) → auth under it, the manifest at the origin', () => {
+    expect(DEFAULT_API_URL).toBe('/api')
+    expect(resolveEndpoints({ apiUrl: '/api', pageUrl: PAGE })).toEqual({
+      api: 'https://acme.test/api',
+      auth: 'https://acme.test/api/auth',
       manifest: 'https://acme.test/.well-known/strutvane.json',
     })
   })
 
-  it('an app on /api (no version) signs in at /api/auth: auth always follows the API base', () => {
-    expect(resolveEndpoints({ apiUrl: '/api', pageUrl: PAGE }).auth).toBe(
-      'https://acme.test/api/auth',
+  it('an app with a versioned API (/api/v1) signs in at /api/v1/auth: auth follows the API base', () => {
+    expect(resolveEndpoints({ apiUrl: '/api/v1', pageUrl: PAGE }).auth).toBe(
+      'https://acme.test/api/v1/auth',
     )
   })
 
@@ -36,9 +37,7 @@ describe('resolveEndpoints', () => {
     expect(resolveEndpoints({ apiUrl: 'api/v1', pageUrl: PAGE }).api).toBe(
       'https://acme.test/api/v1',
     )
-    expect(resolveEndpoints({ apiUrl: '  ', pageUrl: PAGE }).api).toBe(
-      `https://acme.test${DEFAULT_API_URL}`,
-    )
+    expect(resolveEndpoints({ apiUrl: '  ', pageUrl: PAGE }).api).toBe('https://acme.test/api')
     expect(resolveEndpoints({ apiUrl: '/api/v1?x=1#y', pageUrl: PAGE }).api).toBe(
       'https://acme.test/api/v1',
     )

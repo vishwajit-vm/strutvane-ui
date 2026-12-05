@@ -43,7 +43,7 @@ const routes: RouteDefinition[] = [{ path: '/reports', title: 'Reports', element
 export function App() {
   return (
     <StrutvaneApp
-      apiUrl="/api/v1"
+      apiUrl="/api"
       appName="Acme"
       design={crisp}                 // default: the plain design
       brand={{ brandHue: 150 }}      // the public override tokens
@@ -56,7 +56,7 @@ export function App() {
 
 | Prop | Default | |
 |---|---|---|
-| `apiUrl` | (required) | API base, e.g. `/api/v1` (`VITE_API_URL`). Auth is called at `{apiUrl}/auth/*` and the manifest at the API's origin, `/.well-known/strutvane.json` (never under the API base). A relative `api/v1` is read from the site root |
+| `apiUrl` | (required) | API base, e.g. `/api` (`VITE_API_URL`). Auth is called at `{apiUrl}/auth/*` and the manifest at the API's origin, `/.well-known/strutvane.json` (never under the API base). A relative `api` is read from the site root |
 | `authUrl`, `manifestUrl` | `{apiUrl}/auth`, `{origin}/.well-known/strutvane.json` | Move one of them when the app serves it elsewhere; the others stay derived from `apiUrl` |
 | `tenancy` | `true` | `false` for an app without teams: no `{auth}/tenants` request |
 | `impersonation` | `true` | Ask auth for a running impersonation (`GET {auth}/user`) and show its banner; `false` never asks |
