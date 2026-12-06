@@ -19,8 +19,8 @@ the conformance kit that Crisp, Vivid and community designs implement.
 
 - **v2 is on npm; plain 0.x versions since 0.3.0 (decision #137): changesets left pre mode, never `changeset pre enter` again.**
 - Gates: hub `docs/19-production-readiness.md` (R1–R9); evidence in `RELEASE-READINESS.md`.
-- `@strutvane/framework` `^0.3.0` is a required peer (contracts at
-  `@strutvane/framework/contracts`); the dev dependency is the published `0.3.0`. To try an
+- `@strutvane/framework` `^0.4.0` is a required peer (contracts at
+  `@strutvane/framework/contracts`); the dev dependency is the published `0.4.0`. To try an
   unpublished framework, `npm install --no-save --ignore-scripts <tarball>` (never commit it).
 - Error model = framework 0.2 (hub RFC-0003): codes are lowercase `snake_case` (#123,
   `test/error-codes.test.ts` fails on an uppercase code literal in `src/`); every issue carries

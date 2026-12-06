@@ -1,6 +1,6 @@
 {
   "name": "@strutvane/ui",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Behaviour-only admin UI for Strutvane: auto CRUD screens, sidebar, command palette, shortcuts and every UX convenience, rendered through a swappable design (defineDesign) with a conformance kit.",
   "keywords": [
     "strutvane",
@@ -82,7 +82,7 @@
     "test:perf": "vitest run --config vitest.perf.config.ts"
   },
   "peerDependencies": {
-    "@strutvane/framework": "^0.3.0",
+    "@strutvane/framework": "^0.4.0",
     "@tanstack/react-form": "^1.33.5",
     "@tanstack/react-query": "^5.107.1",
     "@tanstack/react-table": "^9.3.1",
@@ -121,7 +121,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.7",
     "@changesets/cli": "3.0.3",
-    "@strutvane/framework": "0.3.0",
+    "@strutvane/framework": "0.4.0",
     "@tanstack/react-form": "1.33.5",
     "@tanstack/react-query": "5.107.1",
     "@tanstack/react-table": "9.3.1",
