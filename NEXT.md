@@ -1,3 +1,15 @@
+# feat/framework-0.4: @strutvane/ui for the 0.4 core train (2026-12-06)
+
+- Peer `@strutvane/framework` `^0.4.0`, dev dependency `0.4.0`; new `test/packaging.test.ts` keeps
+  the peer on one line and the dev pin at its floor. Changeset `framework-0-4.md` (minor, 0.4.0).
+- Gate against a local `npm pack` of framework 0.4.0 (framework main 44a8ed5, content e9129fa),
+  installed with `--no-save`, `STRUTVANE_TEST_DOCKER=off`: nothing in ui broke. The manifest
+  contract is unchanged; 0.4 leaves pure pivots out of the manifest (no screen), and list `meta`
+  is read leniently, so the new `meta.truncated` is ignored.
+- `package-lock.json` still locks framework 0.3.0: 0.4.0 isn't on npm yet, so CI is red until it
+  is. After the lead approves framework 0.4.0: `npm install`, commit the lockfile, re-run the gate.
+- Merge order: framework 0.4.0 live → ui → designs → auth → skeleton → installer re-vendor.
+
 # 0.3.0 on this branch (2026-12-05)
 
 - Version **0.3.0**: changesets left pre mode (decision #137, plain 0.x); peer
