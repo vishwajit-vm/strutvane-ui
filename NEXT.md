@@ -4,6 +4,20 @@ Worktree `packages/_work/ui-screens`, branch `feat/admin-screens`, built on `fea
 (4d85e2d, RFC-0011). No PR, no merge, no `changeset version`. Peer stays `^0.4.0` (a framework that sends no
 `screens` works as before); the coordinator moves the peer to 0.5 at the release.
 
+## How to verify
+```bash
+npm ci && npm.cmd run ci                      # 3x in a row
+npx vitest run test/core/screens.test.ts test/core/screen-data.test.ts test/core/screen-client.test.ts
+npx vitest run test/screens-timeline.test.tsx test/screens-grid.test.tsx test/screens-polling.test.tsx
+```
+
+## Next
+- Coordinator: re-run the gate 3x; at the framework 0.5.0 release move the peer to `^0.5.0` (and the dev pin,
+  `test/packaging.test.ts`), then consider replacing the ui-declared screen types with the framework's contract types.
+- End-to-end against framework `release/0.5.0` + inspector/dashboards with screens (RFC §9 steps 3–4), in a real
+  browser under the page CSP (deviation 7/9 below).
+- Design packages: styles for the new hooks (deviation 8).
+
 ## 2026-12-13 (account A, agent session)
 - **Contract types declared in ui** (`src/core/screens.ts`), mirroring framework `release/0.5.0`
   `src/contracts/manifest.ts` (served shape, plain-text labels): `UiScreen` = `TableTimelineScreen | WidgetGridScreen`,
@@ -80,6 +94,12 @@ Worktree `packages/_work/ui-screens`, branch `feat/admin-screens`, built on `fea
   - labels and cell text are cut before any regex or spread (huge inputs cost nothing); cell `title` ≤ 2,000;
   - `<StrutvaneApp>` sends its `headers` (a bearer token) to screen endpoints only when the manifest is on the
     API's origin.
+
+- **Gate** (`npm.cmd run ci` after `npm ci`, logs `packages/_work/_test-logs/ui-screens-1213-gate{1,2,3}.log`,
+  *agent-reported* until the coordinator re-runs it): at 078b2eb (the changeset text edit after it touches no code),
+  3 runs in a row green, 02:35 / 02:37 / 02:39 IST: each exit 0, **52 files, 988 passed**, type tests no errors,
+  coverage 97.12 / 92.75 / 97.12 / 98.49 (run 3: branches 92.73), tsdown build OK. Baseline before this branch:
+  43 files, 736 passed.
 
 ### Deviations / decisions taken here (for the coordinator)
 1. Unknown screen types are **dropped with a warning** (RFC §3.7), not silently.

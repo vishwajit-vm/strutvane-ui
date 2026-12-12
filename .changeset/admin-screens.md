@@ -14,7 +14,9 @@ Safe by default:
 - Only what the server lists for you is shown: a page you may not open is "not found or no access", exactly like an unknown address. The server still checks every request.
 - Every label and every value (including recorded requests, SQL and error messages) is shown as text, never as HTML. Invisible direction-changing characters are removed from labels.
 - Pages read only from your own site: an address in the manifest that points elsewhere is refused, and so is a screen with a malformed entry. A broken entry is skipped with a warning; it never breaks the rest of the admin.
-- An entry id that is empty, `.` or `..` is never put into an address.
+- Only plain entry ids (letters, digits, `.`, `_`, `~`, `-`; never `.` or `..` alone) are ever put into an address.
+- Recorded data can't hide or reorder text: invisible and control characters in values are shown as visible marks, also in what Copy copies.
+- Pages back off when the server is busy: never faster than they refresh, longer each time, and they wait while the page is hidden. A live timeline keeps at most 1,000 entries and tells you when new entries arrived faster than it could show them.
 - Clear messages for every problem: nothing here yet, nothing matches these filters (with "Clear filters"), an entry that no longer exists, too many requests (asked again after the server's wait), temporarily unavailable (with Retry), and the server's own explanation for a refused filter, next to that filter.
 
 With a framework that sends no screens (0.4), the admin looks exactly as before.
