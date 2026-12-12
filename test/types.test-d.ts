@@ -132,3 +132,46 @@ describe('many-to-many relations (RFC-0011)', () => {
     expectTypeOf(ManyToManyLinks).parameter(0).toHaveProperty('relation')
   })
 })
+
+describe('admin screens (RFC-0016)', () => {
+  test('a UiScreen narrows by type; members are readonly; the manifest keeps them typed', async () => {
+    const core = await import('../src/core/index.ts')
+    type Screen = import('../src/core/index.ts').UiScreen
+    const screen = {} as Screen
+    if (screen.type === 'table-timeline') {
+      expectTypeOf(screen.list.pageSize.max).toEqualTypeOf<number>()
+      expectTypeOf(screen.typeVersion).toEqualTypeOf<1>()
+      // @ts-expect-error: a timeline has no layout
+      void screen.layout
+      // @ts-expect-error: readonly
+      screen.rowKey = 'x'
+    } else {
+      expectTypeOf(screen.layout.endpoint).toEqualTypeOf<string>()
+      // @ts-expect-error: readonly
+      screen.layout.endpoint = '//evil.example'
+    }
+    // @ts-expect-error: only the two known types are UiScreens
+    const kanban: Screen = { id: 'k', type: 'kanban', typeVersion: 1, path: '/k', title: 'K' }
+    void kanban
+    expectTypeOf(core.screensOf).returns.toEqualTypeOf<readonly Screen[]>()
+    expectTypeOf(core.fillEndpoint).returns.toEqualTypeOf<string | undefined>()
+    expectTypeOf(core.readWidgetValue)
+      .parameter(1)
+      .toEqualTypeOf<'stat' | 'line' | 'bar' | 'table'>()
+  })
+
+  test('the screen client is GET-only', async () => {
+    type Client = import('../src/core/index.ts').ScreenClient
+    const client = {} as Client
+    expectTypeOf(client.get).returns.toEqualTypeOf<Promise<unknown>>()
+    // @ts-expect-error: no writes on screens (RFC-0016 §6.2)
+    void client.post
+    // @ts-expect-error: params are strings only
+    void client.get('/api/x', { limit: 50 })
+  })
+
+  test('ScreenPage takes a screen, a client and a scope', async () => {
+    const { ScreenPage } = await import('../src/react/index.ts')
+    expectTypeOf(ScreenPage).parameter(0).toHaveProperty('scope').toEqualTypeOf<readonly string[]>()
+  })
+})

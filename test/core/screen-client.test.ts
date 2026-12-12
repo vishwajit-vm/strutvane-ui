@@ -198,25 +198,24 @@ describe('readers', () => {
         },
         'id',
       ),
-    ).toEqual({ rows: [{ id: 'a' }, { id: 2 }], hasMore: true, nextCursor: 'c' })
+    ).toEqual({ rows: [{ id: 'a' }, { id: 2 }], dropped: 0, hasMore: true, nextCursor: 'c' })
     expect(readTimelinePage({ data: [], meta: { page: { hasMore: true } } }, 'id')).toEqual({
       rows: [],
+      dropped: 0,
       hasMore: false,
     })
+    expect(
+      readTimelinePage({ data: [{ id: '..' }, { id: null }, {}, { id: '' }, { id: 'ok' }] }, 'id'),
+    ).toEqual({ rows: [{ id: 'ok' }], dropped: 4, hasMore: false })
     expect(readTimelinePage({ data: [], next_cursor: 'x' }, 'id').hasMore).toBe(false)
   })
 
-  test.each([
-    [null],
-    [{}],
-    [{ data: {} }],
-    [{ data: ['x'] }],
-    [{ data: [{ id: '..' }] }],
-    [{ data: [{ id: null }] }],
-    [{ data: [{}] }],
-  ])('readTimelinePage refuses %j', (body) => {
-    expect(() => readTimelinePage(body, 'id')).toThrow(ScreenProblemError)
-  })
+  test.each([[null], [{}], [{ data: {} }], [{ data: ['x'] }]])(
+    'readTimelinePage refuses %j',
+    (body) => {
+      expect(() => readTimelinePage(body, 'id')).toThrow(ScreenProblemError)
+    },
+  )
 
   test('readDetailRow', () => {
     expect(readDetailRow({ data: { id: 'a' } })).toEqual({ id: 'a' })

@@ -443,9 +443,11 @@ function TimelineList(props: ListProps): ReactElement {
 
   const status = first.isPending
     ? t('ui.screen.loading')
-    : `${t('ui.screen.showing', { count: rows.length })}${
-        added > 0 ? ` ${t('ui.screen.newEntries', { count: added })}` : ''
-      }`
+    : rows.length === 0 && problem !== undefined
+      ? ''
+      : `${t('ui.screen.showing', { count: rows.length })}${
+          added > 0 ? ` ${t('ui.screen.newEntries', { count: added })}` : ''
+        }`
 
   let body: ReactNode
   if (first.isPending)

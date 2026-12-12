@@ -73,6 +73,15 @@ node ../tooling/scripts/sync.mjs --repo ui   # re-sync shared configs from tooli
   for every address (never branch on the response body or the address); the reset token goes only
   in the POST body (never a URL, the title, a log), sent with `referrerPolicy: 'strict-origin'`;
   after a reset, re-ask `/me` and replace the link's URL in the history.
+- **Admin screens** (hub RFC-0016; `src/core/screens.ts`, `screen-*.ts`, `src/react/TableTimeline.tsx`,
+  `WidgetGrid.tsx`; tests `test/core/screen*.test.ts`, `test/screens-*.test.tsx`): the manifest's
+  `screens`/`navigation` are parsed deny-by-default (a bad entry is dropped with a warning, never a
+  refused manifest); endpoints are same-site paths resolved ONLY against the manifest's origin,
+  GET only; `{rowKey}` is never filled with an empty, `.` or `..` value (L8); only declared params
+  are sent; every label and value is a text node (no `dangerouslySetInnerHTML`); polling ≥ 10 s
+  (timeline) / ≥ 30 s (grid), only while visible, paused after 429/503 until `Retry-After`; at
+  most 4 widget requests at once; a 403/404 looks like an unknown path. The screen types are
+  declared in ui until the framework peer moves to 0.5.
 
 ## Boundaries (non-negotiable)
 

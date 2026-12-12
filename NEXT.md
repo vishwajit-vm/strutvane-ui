@@ -1,3 +1,89 @@
+# feat/admin-screens: admin screens from the manifest (hub RFC-0016 step 2, accepted, decision #148)
+
+Worktree `packages/_work/ui-screens`, branch `feat/admin-screens`, built on `feat/belongs-to-many-links`
+(4d85e2d, RFC-0011). No PR, no merge, no `changeset version`. Peer stays `^0.4.0` (a framework that sends no
+`screens` works as before); the coordinator moves the peer to 0.5 at the release.
+
+## 2026-12-13 (account A, agent session)
+- **Contract types declared in ui** (`src/core/screens.ts`), mirroring framework `release/0.5.0`
+  `src/contracts/manifest.ts` (served shape, plain-text labels): `UiScreen` = `TableTimelineScreen | WidgetGridScreen`,
+  `ScreenNav`, `ScreenColumn`, `ScreenField`, `ScreenFilter`, `ScreenTab`, `ScreenLink`, `NavigationLink`, `UiManifest`.
+- **Parser** `parseManifestScreens` (called by `parseManifest`): deny by default; absent → nothing; unknown
+  `screensVersion` → both members ignored (1 warning); malformed entry / unknown type or `typeVersion` / repeated id
+  or path (case-insensitive) → dropped with a warning; never refuses the manifest. Same patterns and caps as the
+  framework (ids, params, data keys without `__proto__`/`constructor`/`prototype`, icons, periods, page size ≤ 100,
+  refresh ≥ 10 s / ≥ 30 s, unique params / tab ids / options, tab presets declared). Same-site paths
+  (`isSameSitePath`). Labels: `\p{Cc}\p{Cf}` stripped, whitespace collapsed, capped 80/200/40/80. Unknown members of
+  known types ignored (forward-compatible). Second pass: links to screens not kept (or to grids) dropped; undeclared
+  link filters dropped. Navigation links validated; repeats and links on a screen's path dropped. Max 200 entries.
+- **Wiring** (`navigation.ts`, `StrutvaneApp.tsx`): `sidebarEntries` adds `screenSidebarEntries` (screens with `nav`
+  as `screen:<id>`, links as `nav:<name>`, no `can()`); palette adds `screenPaletteEntries` (screens without nav);
+  routes: app routes → built-ins (sign-in, reset, verify) → screens (`screenAt`, exact path) → resources. Screen data
+  keyed `['strutvane','screen', actorId, tenantId, screenId, …]` (cleared with the cache on sign-out/switch).
+- **Client** (`src/core/screen-client.ts`): `createScreenClient({ manifestUrl })`: GET only, resolved only against
+  the manifest's origin; endpoint re-checked (`isSameSitePath`, or a filled path of unreserved chars + `%XX`), the
+  resolved URL must keep origin and exact pathname; param names checked; read retries on network / 5xx except 503;
+  `ScreenProblemError` keeps `Retry-After` (capped 1 h) and marks UI-made problems `local` (never retried).
+  Readers: `readTimelinePage` (ListResult; rows without a usable key dropped and counted), `readDetailRow`,
+  `readGridLayout` (`display`, else derived from dashboards' `kind`; bad widgets dropped; max 50), `readWidgetValue`
+  (kind must fit display), `sharedPeriods`, `createLimiter`.
+- **L8** (`fillEndpoint`, `rowKeyText` in `screen-data.ts`): a placeholder value must be a string or finite number,
+  not empty, `.`, `..`, ≤ 200 chars, encodable (lone surrogate refused); encoded as ONE segment with
+  `encodeURIComponent` plus `!'()*` escaped. Fuzz test: a filled path always parses back to itself on the same origin.
+- **`table-timeline`** (`src/react/TableTimeline.tsx`): table with declared columns, Details button and row links;
+  "Load older" (cursor as sent; chain starts at the first load's cursor, polls never move it); tabs as links (active
+  tab derived from the filters, no extra param); filter form (enum applies at once, text on Apply, `maxLength`);
+  optional time range (`_range` in the URL, sends `fromParam`/`toParam` as ISO instants); detail panel (`<aside>`,
+  focus moves in, Escape/Close returns focus; fields with `showIf`; detail links); polling of the first page only
+  (≥ 10 s, paused while hidden, stopped after 429/503 until `Retry-After`), new rows merged on top and announced.
+  States: skeleton, `ui.screen.empty`, `ui.screen.emptyFiltered` + Clear filters, 401 → sign-in-again (query cache),
+  403/404 → the app's not-found page (byte-identical to an unknown path), 404 detail → `ui.screen.rowGone`,
+  400/422 → issues next to the filter (`path[0]`/`field`), else banner; 429/503/5xx/offline via `problemBannerText`
+  (5xx `detail` never shown) with Retry for 5xx/503/offline.
+- **`widget-grid`** (`src/react/WidgetGrid.tsx`, `charts.tsx`): layout → cards (`Card` slot, `data-sv-span`, inline
+  `gridColumn` via the style object); ≤ 4 widget requests at once; page period control from `sharedPeriods`
+  (`?period=`), own control on a widget with other periods or when nothing is shared; stat (value, change with arrow
+  AND words), line (polyline per run; nulls break the line), bar (rects from zero), table (`and more`); hidden data
+  table per chart; 404 → card removed + layout re-read once; 422 `period_not_allowed` → default period; shape
+  mismatch → `ui.screen.widgetError`; 4xx text / 5xx catalog per card; layout 403/404 → not found; no widgets →
+  `ui.screen.noWidgets`; all-null trend / empty table → `ui.screen.noData`; refresh ≥ 30 s while visible.
+- **Values** (`screen-values.tsx`, `screen-format.ts`): all text nodes; `code` `<pre>` + Copy (clipboard text);
+  `json` collapsible `<details>` tree (6 levels / 200 keys, "Show more"); `badge` tone by class; `datetime` local +
+  UTC title; numbers/durations in the locale; em dash for null.
+- **Catalog**: `ui.screen.*` (45 keys) in `src/core/messages.ts`.
+- **Plain design**: minimal styles for the new hooks (`src/design/plain/styles.ts`); hooks documented in
+  `docs/design-contract.md` §7. README "Admin screens of add-ons" + manifest fields; CLAUDE.md invariant; changeset
+  `.changeset/admin-screens.md` (minor).
+- **Tests**: `test/core/screens.test.ts` (parser table, ~65 malformed cases, attack strings, 3 fast-check properties,
+  1000/500/1000 runs), `test/core/screen-data.test.ts` (L8 table + 2000-run fuzz, filters/tabs/params/links fuzz),
+  `test/core/screen-client.test.ts` (origin, refusals, 500-run fuzz, retries, Retry-After, readers, limiter),
+  `test/core/screen-format.test.ts`, `test/screen-values.test.tsx`, `test/screens-timeline.test.tsx` (wiring,
+  paging, tabs/filters in URL, detail, links, L8, all error states, 403/404 parity, injection, tenant switch, time
+  range, axe), `test/screens-polling.test.tsx` (fake timers: 10 s, hidden, 429, grid 60 s),
+  `test/screens-grid.test.tsx` (cards, period control, concurrency ≤ 4, 404/422/shape/5xx per card, empty states,
+  injection, axe), `test/types.test-d.ts` (narrowing, readonly, GET-only client).
+
+### Deviations / decisions taken here (for the coordinator)
+1. Unknown screen types are **dropped with a warning** (RFC §3.7), not silently.
+2. Rows whose `rowKey` is unusable are **left out of the list** (counted), not a page error, so one bad row never
+   blanks the screen; they can't be opened (L8).
+3. The active tab is **derived from the filters** (no tab param in the URL); the time range uses `_range`
+   (cannot collide with a declared param, which must start with a letter). `fromParam`/`toParam` are sent as ISO
+   8601 instants `[now - preset, now]` (RFC does not say the format; months = 30 d, years = 365 d).
+4. Widget value formats: `currency` = 2 decimals, no symbol (no currency code in the contract); `percent` = the
+   value as a ratio (`0.25` → 25 %). Needs confirming with dashboards.
+5. Sidebar order follows `groupSidebar` (group by lowest order, then order, then label), like resources; within a
+   group with equal `order` ui sorts by label, the server by id.
+6. A 503 is not retried by the client (it asks to come back later): Retry button + automatic retry after
+   `Retry-After` (30 s when absent). 429 likewise.
+7. CSP: charts colour through React's style object (CSSOM) and widgets set `grid-column` the same way; no `style`
+   attribute is authored in markup, no inline `<style>`. Not yet confirmed in a real browser under the framework's
+   page CSP (RFC §6.1 "to be confirmed"): needs the e2e run.
+8. Designs (crisp, vivid) need styles for the new hooks (`widget-grid` 12-column grid, `chart-svg` height,
+   `screen-layout` side panel); plain has minimal ones.
+
+---
+
 # feat/belongs-to-many-links: many-to-many links in the admin (H-02, hub RFC-0011 accepted 2026-12-12)
 
 Local branch `feat/belongs-to-many` (from ui `origin/main` 0.4.0, d4d4d88), pushed as

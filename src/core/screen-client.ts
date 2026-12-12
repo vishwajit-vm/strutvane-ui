@@ -253,6 +253,8 @@ const isRec = (v: unknown): v is Record<string, unknown> =>
 /** One page of a timeline list (RFC-0016 §3.5: the framework's `ListResult`). */
 export interface TimelinePage {
   readonly rows: readonly ScreenRow[]
+  /** Rows left out because their key can't identify them (empty, `.`, `..`, missing). */
+  readonly dropped: number
   readonly hasMore: boolean
   /** The opaque cursor for the next page, exactly as sent. */
   readonly nextCursor?: string
@@ -260,8 +262,8 @@ export interface TimelinePage {
 
 /**
  * Read a list response: `{ data: [row…], meta: { page: { hasMore, nextCursor } } }`. Every row
- * must be an object with a usable row key (see `rowKeyText`); `hasMore` counts only with a
- * cursor. Anything else is an `internal_error` problem.
+ * must be an object; one without a usable row key (see `rowKeyText`) is left out and counted.
+ * `hasMore` counts only with a cursor. Anything else is an `internal_error` problem.
  *
  * @example
  * readTimelinePage({ data: [{ id: 'a' }], meta: { page: { size: 50, hasMore: false } } }, 'id')
@@ -270,10 +272,13 @@ export function readTimelinePage(body: unknown, rowKey: string): TimelinePage {
   if (!isRec(body) || !Array.isArray(body['data']))
     throw unexpectedScreenResponse('Expected { data: [...] }.')
   const rows: ScreenRow[] = []
+  let dropped = 0
   for (const row of body['data']) {
-    if (!isRec(row) || rowKeyText(readDataKey(row, rowKey)) === undefined)
-      throw unexpectedScreenResponse('A row has no usable key.')
-    rows.push(row)
+    if (!isRec(row)) throw unexpectedScreenResponse('A row is not an object.')
+    // A row whose key is missing, empty, `.` or `..` can be neither opened nor merged (L8): it is
+    // left out, never a reason to blank the whole page.
+    if (rowKeyText(readDataKey(row, rowKey)) === undefined) dropped += 1
+    else rows.push(row)
   }
   const meta = body['meta']
   const page = isRec(meta) && isRec(meta['page']) ? meta['page'] : {}
@@ -282,6 +287,7 @@ export function readTimelinePage(body: unknown, rowKey: string): TimelinePage {
     typeof cursor === 'string' && cursor !== '' && cursor.length <= 1000 ? cursor : undefined
   return {
     rows,
+    dropped,
     hasMore: page['hasMore'] === true && nextCursor !== undefined,
     ...(nextCursor !== undefined ? { nextCursor } : {}),
   }
