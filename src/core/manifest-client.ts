@@ -6,8 +6,9 @@
  * - **Errors** (the manifest is refused): wrong `manifestVersion`, missing or mistyped required
  *   members, duplicate resource names, a `titleField` that is not a field, a field name that is not
  *   a plain identifier (it would end up in URLs and DOM ids).
- * - **Warnings** (the manifest is used, the item is dropped): an unknown filter operator, or a
- *   malformed many-to-many relation (RFC-0011, `many-to-many.ts`). The UI then simply does not
+ * - **Warnings** (the manifest is used, the item is dropped): an unknown filter operator, a
+ *   malformed many-to-many relation (RFC-0011, `many-to-many.ts`), or a malformed, unknown or
+ *   repeated admin screen or navigation link (RFC-0016, `screens.ts`). The UI then simply does not
  *   offer it; failing closed means never sending what the server may refuse.
  *
  * Unknown extra members are ignored, so a newer server can add metadata without breaking older UIs.
@@ -31,6 +32,7 @@ import { FIELD_NAME_PATTERN, isFilterOperator } from './filter-builder.ts'
 import { parseManyToManyRelations } from './many-to-many.ts'
 import { ApiProblemError, networkProblem, problemFromResponse } from './problems.ts'
 import { type UiResourceDescriptor, withUiExtensions } from './resource-extensions.ts'
+import { parseManifestScreens, type UiManifest } from './screens.ts'
 
 /** Result of {@link parseManifest}. */
 export type ManifestParseResult =
@@ -278,16 +280,16 @@ export function parseManifest(value: unknown): ManifestParseResult {
   }
   const generatedAt = c.str(value, 'generatedAt', '$')
   if (c.errors.length > 0) return { ok: false, errors: c.errors }
-  return {
-    ok: true,
-    manifest: {
-      manifestVersion: MANIFEST_VERSION,
-      app: { name: appName, apiVersion },
-      generatedAt,
-      resources,
-    },
-    warnings: c.warnings,
+  // Admin screens (RFC-0016): dropped entry by entry, never a reason to refuse the manifest.
+  const screens = parseManifestScreens(value, (w) => c.warnings.push(w))
+  const manifest: UiManifest = {
+    manifestVersion: MANIFEST_VERSION,
+    app: { name: appName, apiVersion },
+    generatedAt,
+    resources,
+    ...screens,
   }
+  return { ok: true, manifest, warnings: c.warnings }
 }
 
 /** Options for {@link fetchManifest}. */

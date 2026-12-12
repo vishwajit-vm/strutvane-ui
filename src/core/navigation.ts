@@ -10,13 +10,16 @@
  * 3. Inside a group: `order` ascending (entries without one after), then label A to Z.
  *
  * Visibility is decided here too: a resource needs `capabilities.list` (the server's `viewAny`
- * answer for this viewer), and a package page needs `can(permission)` to say yes. Hiding is not
- * security, the API still refuses, but a link the viewer can't use must not appear.
+ * answer for this viewer), and a package page passed by the app needs `can(permission)` to say
+ * yes. Admin screens and navigation links from the manifest (RFC-0016) need no `can()`: the server
+ * already served only the ones this actor may see. Hiding is not security, the API still refuses,
+ * but a link the viewer can't use must not appear.
  *
  * @module
  */
 import type { ResourceManifest } from '@strutvane/framework/contracts'
 import { extrasOf } from './resource-extensions.ts'
+import { navigationOf, screensOf } from './screens.ts'
 
 /** One sidebar entry (decision #50: `order`, not `sort`). */
 export interface SidebarEntry {
@@ -56,9 +59,80 @@ export interface SidebarOptions {
 /** The icon of a resource that names none. */
 export const DEFAULT_RESOURCE_ICON = 'table'
 
+/** The icon of an admin screen or navigation link that names none. */
+export const DEFAULT_SCREEN_ICON = 'file'
+
 /**
- * Every sidebar entry the viewer may see: one per listable resource, plus allowed extra pages.
- * An extra page with an off-site path (`//evil.example`, `https://…`) is dropped.
+ * The permission an entry from the manifest's screens or navigation carries: the server already
+ * decided (RFC-0016 §3.7), so it is a marker, never checked with `can()`.
+ */
+export const SERVER_FILTERED = 'server'
+
+/**
+ * Sidebar entries for the manifest's admin screens that have a `nav` slot (`name: screen:<id>`)
+ * and for its navigation links (`name: nav:<name>`), as served: already filtered for this actor.
+ *
+ * @example
+ * screenSidebarEntries(manifest).map((e) => e.name) // ['screen:inspector', 'nav:billing']
+ */
+export function screenSidebarEntries(manifest: ResourceManifest): SidebarEntry[] {
+  const screens = screensOf(manifest).flatMap((screen): SidebarEntry[] =>
+    screen.nav === undefined
+      ? []
+      : [
+          {
+            name: `screen:${screen.id}`,
+            label: screen.title,
+            path: screen.path,
+            icon: screen.nav.icon ?? DEFAULT_SCREEN_ICON,
+            group: screen.nav.group,
+            order: screen.nav.order,
+            permission: SERVER_FILTERED,
+          },
+        ],
+  )
+  const links = navigationOf(manifest).map(
+    (link): SidebarEntry => ({
+      name: `nav:${link.name}`,
+      label: link.label,
+      path: link.path,
+      icon: link.icon ?? DEFAULT_SCREEN_ICON,
+      group: link.group,
+      order: link.order,
+      ...(link.badge !== undefined ? { badge: link.badge } : {}),
+      permission: SERVER_FILTERED,
+    }),
+  )
+  return [...screens, ...links]
+}
+
+/**
+ * Command-palette entries for the admin screens WITHOUT a sidebar slot (reachable by link only):
+ * the palette lists every screen under its title (RFC-0016 §3.7).
+ *
+ * @example
+ * screenPaletteEntries(manifest).map((e) => e.path) // ['/inspector/archive']
+ */
+export function screenPaletteEntries(manifest: ResourceManifest): SidebarEntry[] {
+  return screensOf(manifest)
+    .filter((screen) => screen.nav === undefined)
+    .map(
+      (screen): SidebarEntry => ({
+        name: `screen:${screen.id}`,
+        label: screen.title,
+        path: screen.path,
+        icon: DEFAULT_SCREEN_ICON,
+        group: undefined,
+        order: undefined,
+        permission: SERVER_FILTERED,
+      }),
+    )
+}
+
+/**
+ * Every sidebar entry the viewer may see: one per listable resource, the manifest's admin screens
+ * and navigation links (RFC-0016, already filtered by the server), plus allowed extra pages. An
+ * extra page with an off-site path (`//evil.example`, `https://…`) is dropped.
  *
  * @example
  * sidebarEntries(manifest, { extra: [logViewer], can: (p) => permissions.has(p) })
@@ -86,7 +160,7 @@ export function sidebarEntries(
   const fromPackages = (options.extra ?? []).filter(
     (e) => e.path.startsWith('/') && !e.path.startsWith('//') && can(e.permission),
   )
-  return [...fromResources, ...fromPackages]
+  return [...fromResources, ...screenSidebarEntries(manifest), ...fromPackages]
 }
 
 const byOrderThenLabel = (a: SidebarEntry, b: SidebarEntry): number => {
