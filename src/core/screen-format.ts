@@ -64,13 +64,13 @@ export function formatScreenValue(
     case 'number':
     case 'duration-ms': {
       const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN
-      if (!Number.isFinite(n)) return { text: plainText(value) ?? EMPTY_VALUE }
+      if (!Number.isFinite(n)) return { text: visibleControls(plainText(value) ?? EMPTY_VALUE) }
       const formatted = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(n)
       return { text: format === 'duration-ms' ? `${formatted} ms` : formatted }
     }
     case 'datetime': {
       const date = toDate(value)
-      if (date === undefined) return { text: plainText(value) ?? EMPTY_VALUE }
+      if (date === undefined) return { text: visibleControls(plainText(value) ?? EMPTY_VALUE) }
       return {
         text: new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'medium' }).format(
           date,
@@ -80,10 +80,12 @@ export function formatScreenValue(
     }
     case 'json':
     case 'code':
-      if (typeof value === 'string') return { text: value }
-      return { text: safeJson(value) }
+      if (typeof value === 'string') return { text: visibleControls(value, true) }
+      return { text: visibleControls(safeJson(value), true) }
+    case 'text':
+      return { text: visibleControls(plainText(value) ?? safeJson(value), true) }
     default:
-      return { text: plainText(value) ?? safeJson(value) }
+      return { text: visibleControls(plainText(value) ?? safeJson(value)) }
   }
 }
 
@@ -103,8 +105,35 @@ export function safeJson(value: unknown): string {
  * truncateText('a'.repeat(200), 10) // 'aaaaaaaaa…'
  */
 export function truncateText(text: string, limit: number = CELL_TEXT_LIMIT): string {
-  const characters = [...text]
-  return characters.length <= limit ? text : `${characters.slice(0, limit - 1).join('')}…`
+  // Look at the head only: a multi-megabyte value costs nothing to cut.
+  const head = text.length > limit * 2 ? text.slice(0, limit * 2) : text
+  const characters = [...head]
+  if (head === text && characters.length <= limit) return text
+  return `${characters.slice(0, limit - 1).join('')}…`
+}
+
+const CONTROL_OR_FORMAT = /[\p{Cc}\p{Cf}]/gu
+
+/**
+ * Make control and invisible format characters visible (recorded data is attacker-controlled):
+ * C0 controls become their Control Pictures (`ESC` → `␛`), DEL `␡`, everything else of `Cc`/`Cf`
+ * (bidi overrides and isolates, zero-width characters, C1 controls) `<U+202E>`. With
+ * `keepLayout`, line feeds and tabs stay (SQL and stack traces keep their lines). So data can't
+ * reorder or hide the text around it on screen, and Copy never puts a terminal escape on the
+ * clipboard.
+ *
+ * @example
+ * visibleControls('a\u202Eb') // 'a<U+202E>b'
+ * visibleControls('\u001b[31m') // '␛[31m'
+ */
+export function visibleControls(text: string, keepLayout: boolean = false): string {
+  return text.replace(CONTROL_OR_FORMAT, (c) => {
+    if (keepLayout && (c === '\n' || c === '\t')) return c
+    const code = c.codePointAt(0) ?? 0
+    if (code < 0x20) return String.fromCodePoint(0x2400 + code)
+    if (code === 0x7f) return '\u2421'
+    return `<U+${code.toString(16).toUpperCase().padStart(4, '0')}>`
+  })
 }
 
 /** The tone a `badge` value gets (a subset of the design's tones). */
@@ -161,15 +190,20 @@ export function jsonTree(
   let budget = limits.keys
   const walk = (key: string, v: unknown, depth: number): JsonNode => {
     if (typeof v !== 'object' || v === null)
-      return { kind: 'value', key, text: v === null ? 'null' : (plainText(v) ?? EMPTY_VALUE) }
+      return {
+        kind: 'value',
+        key: visibleControls(key),
+        text: v === null ? 'null' : visibleControls(plainText(v) ?? EMPTY_VALUE, true),
+      }
     const array = Array.isArray(v)
     const entries: [string, unknown][] = array
       ? (v as unknown[]).map((item, i) => [String(i), item])
       : Object.keys(v).map((k) => [k, (v as Record<string, unknown>)[k]])
+    const shownKey = visibleControls(key)
     if (depth >= limits.depth)
       return {
         kind: 'object',
-        key,
+        key: shownKey,
         array,
         size: entries.length,
         children: [],
@@ -183,7 +217,7 @@ export function jsonTree(
     }
     return {
       kind: 'object',
-      key,
+      key: shownKey,
       array,
       size: entries.length,
       children,

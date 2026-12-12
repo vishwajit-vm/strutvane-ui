@@ -235,7 +235,7 @@ describe('table-timeline: detail panel and links', () => {
     await waitFor(() => expect(rowCount()).toBe(3))
   })
 
-  it('L8: rows whose key is empty, "." or ".." are never shown or requested; others are encoded', async () => {
+  it('L8: rows whose key is empty, ".", ".." or not unreserved characters are never shown or requested', async () => {
     const server = screenServer()
     const base = makeEntries(1)[0]
     if (base === undefined) throw new Error('fixture')
@@ -244,6 +244,8 @@ describe('table-timeline: detail panel and links', () => {
       { ...base, id: '.' },
       { ...base, id: '' },
       { ...base, id: 'a/b?c' },
+      { ...base, id: '%2e%2e' },
+      { ...base, id: 'ok-1' },
     ]
     server.respond = (url) =>
       url.pathname === ENTRIES_PATH
@@ -252,10 +254,10 @@ describe('table-timeline: detail panel and links', () => {
     app(server)
     await table()
     expect(rowCount()).toBe(1)
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Show details of a/b?c' }))
-    await waitFor(() => expect(server.calls).toContain(`GET ${ENTRIES_PATH}/a%2Fb%3Fc`))
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Show details of ok-1' }))
+    await waitFor(() => expect(server.calls).toContain(`GET ${ENTRIES_PATH}/ok-1`))
     const detailCalls = server.calls.filter((c) => c.startsWith(`GET ${ENTRIES_PATH}/`))
-    expect(detailCalls).toEqual([`GET ${ENTRIES_PATH}/a%2Fb%3Fc`])
+    expect(detailCalls).toEqual([`GET ${ENTRIES_PATH}/ok-1`])
     // Never the list endpoint's parent or the list itself through a dot segment.
     expect(server.calls.filter((c) => c === 'GET /_strutvane/inspector/api')).toEqual([])
   })
@@ -343,7 +345,7 @@ describe('table-timeline: errors', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
   })
 
-  it('429: the rate-limit message, then asked again after Retry-After', async () => {
+  it('429: the rate-limit message and Retry (the automatic retry waits, see screens-polling)', async () => {
     const server = screenServer()
     let first = true
     server.respond = (url) => {
@@ -352,7 +354,9 @@ describe('table-timeline: errors', () => {
       return problem(429, 'rate_limited', {}, { 'retry-after': '1' })
     }
     app(server)
-    expect(await screen.findByRole('alert')).toHaveTextContent('Too many requests.')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Too many requests.')
+    await userEvent.setup().click(within(alert).getByRole('button', { name: 'Retry' }))
     await table()
     expect(listCalls(server)).toHaveLength(2)
   })
@@ -483,5 +487,33 @@ describe('table-timeline: time range', () => {
     )
     const sent = params(listCalls(server).at(-1))
     expect(Date.parse(sent['to'] ?? '') - Date.parse(sent['from'] ?? '')).toBe(86_400_000)
+  })
+})
+
+describe('table-timeline: the API token stays with the API', () => {
+  it('a manifest on another origin gets no app headers on screen requests', async () => {
+    const server = screenServer()
+    const seen: { host: string; auth: string | undefined }[] = []
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input), 'http://app.test')
+      const headers = (init?.headers ?? {}) as Record<string, string>
+      seen.push({ host: url.host, auth: headers['authorization'] })
+      return server.fetch(`http://app.test${url.pathname}${url.search}`, init)
+    }
+    window.history.replaceState(null, '', '/inspector')
+    render(
+      <StrutvaneApp
+        apiUrl="/api"
+        manifestUrl="https://cdn.example/.well-known/strutvane.json"
+        appName="N"
+        fetch={fetch}
+        tenancy={false}
+        headers={{ authorization: 'Bearer secret' }}
+      />,
+    )
+    await table()
+    const screenCalls = seen.filter((s) => s.host === 'cdn.example')
+    expect(screenCalls.length).toBeGreaterThan(1)
+    expect(screenCalls.slice(1).every((s) => s.auth === undefined)).toBe(true)
   })
 })

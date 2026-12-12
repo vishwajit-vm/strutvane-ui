@@ -74,13 +74,20 @@ export function retryAfterOf(error: unknown): number | undefined {
   return error instanceof ScreenProblemError ? error.retryAfterMs : undefined
 }
 
+/** Largest response body a screen reads (about 5 MB of text); a bigger one is refused. */
+export const MAX_BODY_CHARACTERS = 5_000_000
+
 /** Options for {@link createScreenClient}. */
 export interface ScreenClientOptions {
   /** The manifest's URL: endpoints resolve against its origin, and only that one. */
   readonly manifestUrl: string
   readonly fetch?: typeof globalThis.fetch
   readonly credentials?: RequestCredentials
-  /** Extra headers for every request (an `Authorization` header). */
+  /**
+   * Extra headers for every request (an `Authorization` header). Pass them only when the manifest
+   * is served by the API's own origin: `<StrutvaneApp>` leaves them out otherwise, so a manifest on
+   * another host (a CDN) never receives the API's token.
+   */
   readonly headers?: Readonly<Record<string, string>> | (() => Readonly<Record<string, string>>)
   /** How many times a read is retried after no answer or a 5xx (not 503). Default 2. */
   readonly readRetries?: number
@@ -189,6 +196,9 @@ export function createScreenClient(options: ScreenClientOptions): ScreenClient {
       response = await doFetch(url, {
         method: 'GET',
         headers: { accept: 'application/json, application/problem+json', ...extra },
+        // A redirect would take the request (and its credentials) to a path, or a host, the entry
+        // never declared: refused, like any other off-site endpoint.
+        redirect: 'error',
         ...(signal ? { signal } : {}),
         ...(options.credentials ? { credentials: options.credentials } : {}),
       })
@@ -200,6 +210,9 @@ export function createScreenClient(options: ScreenClientOptions): ScreenClient {
       const wait = parseRetryAfter(response.headers.get('retry-after'))
       throw new ScreenProblemError(await problemFromResponse(response), wait)
     }
+    const declared = Number(response.headers.get('content-length') ?? '0')
+    if (declared > MAX_BODY_CHARACTERS)
+      throw unexpectedScreenResponse('The response is larger than a screen reads.')
     let body: string
     try {
       body = await response.text()
@@ -207,6 +220,8 @@ export function createScreenClient(options: ScreenClientOptions): ScreenClient {
       if (signal?.aborted) throw cause
       throw new ScreenProblemError(networkProblem(), undefined, { cause })
     }
+    if (body.length > MAX_BODY_CHARACTERS)
+      throw unexpectedScreenResponse('The response is larger than a screen reads.')
     try {
       return JSON.parse(body) as unknown
     } catch {
@@ -263,17 +278,19 @@ export interface TimelinePage {
 /**
  * Read a list response: `{ data: [row…], meta: { page: { hasMore, nextCursor } } }`. Every row
  * must be an object; one without a usable row key (see `rowKeyText`) is left out and counted.
- * `hasMore` counts only with a cursor. Anything else is an `internal_error` problem.
+ * `hasMore` counts only with a cursor. Rows beyond `limit` (at most 100) are ignored. Anything
+ * else is an `internal_error` problem.
  *
  * @example
  * readTimelinePage({ data: [{ id: 'a' }], meta: { page: { size: 50, hasMore: false } } }, 'id')
  */
-export function readTimelinePage(body: unknown, rowKey: string): TimelinePage {
+export function readTimelinePage(body: unknown, rowKey: string, limit: number = 100): TimelinePage {
   if (!isRec(body) || !Array.isArray(body['data']))
     throw unexpectedScreenResponse('Expected { data: [...] }.')
   const rows: ScreenRow[] = []
   let dropped = 0
-  for (const row of body['data']) {
+  // Never more rows than asked for (at most 100): a server that sends more can't grow the page.
+  for (const row of body['data'].slice(0, Math.max(1, Math.min(limit, 100)))) {
     if (!isRec(row)) throw unexpectedScreenResponse('A row is not an object.')
     // A row whose key is missing, empty, `.` or `..` can be neither opened nor merged (L8): it is
     // left out, never a reason to blank the whole page.

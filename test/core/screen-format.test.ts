@@ -11,6 +11,7 @@ import {
   safeJson,
   toDate,
   truncateText,
+  visibleControls,
 } from '../../src/core/screen-format.ts'
 
 describe('formatScreenValue', () => {
@@ -121,5 +122,32 @@ describe('formatWidgetValue', () => {
     expect(formatWidgetValue(0.25, 'percent', 'en')).toBe('25%')
     expect(formatWidgetValue(null, 'number', 'en')).toBe(EMPTY_VALUE)
     expect(formatWidgetValue(Number.NaN, 'number', 'en')).toBe(EMPTY_VALUE)
+  })
+})
+
+describe('visibleControls (recorded data is attacker-controlled)', () => {
+  test('bidi, zero-width, C0 and C1 controls become visible; layout is kept where asked', () => {
+    expect(visibleControls('a\u202Eb\u200Bc')).toBe('a<U+202E>b<U+200B>c')
+    expect(visibleControls('\u001b[31mred\u007f')).toBe('\u241b[31mred\u2421')
+    expect(visibleControls('\u0085')).toBe('<U+0085>')
+    expect(visibleControls('a\nb\tc')).toBe('a\u240ab\u2409c')
+    expect(visibleControls('a\nb\tc', true)).toBe('a\nb\tc')
+  })
+
+  test('applied to every text format and json keys and values', () => {
+    expect(formatScreenValue('x\u202Ey', 'text', 'en').text).toBe('x<U+202E>y')
+    expect(formatScreenValue('x\u001by', 'code', 'en').text).toBe('x\u241by')
+    expect(formatScreenValue('i\u2066d', 'id', 'en').text).toBe('i<U+2066>d')
+    const tree = jsonTree({ 'k\u202E': 'v\u200B' })
+    expect(tree.kind === 'object' && tree.children[0]).toEqual({
+      kind: 'value',
+      key: 'k<U+202E>',
+      text: 'v<U+200B>',
+    })
+  })
+
+  test('truncateText looks at the head of a huge value only', () => {
+    const huge = 'y'.repeat(3_000_000)
+    expect(truncateText(huge, 10)).toBe('yyyyyyyyy…')
   })
 })

@@ -17,7 +17,6 @@ import {
   type JsonNode,
   jsonTree,
   jsonTreeTruncated,
-  safeJson,
   truncateText,
 } from '../core/screen-format.ts'
 import type { ScreenValueFormat } from '../core/screens.ts'
@@ -51,13 +50,13 @@ export function ScreenValue(props: ScreenValueProps): ReactElement {
       </time>
     )
   if (place === 'cell') {
-    const text = format === 'json' ? safeJson(value).replace(/\s+/g, ' ') : formatted.text
+    const text = format === 'json' ? formatted.text.replace(/\s+/g, ' ') : formatted.text
     const shown = truncateText(text)
     const mono = format === 'code' || format === 'id' || format === 'json'
     return (
       <span
         data-sv-part={mono ? 'screen-mono' : 'screen-text'}
-        title={shown === text ? undefined : text}
+        title={shown === text ? undefined : truncateText(text, 2000)}
       >
         {shown}
       </span>

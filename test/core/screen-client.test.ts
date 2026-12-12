@@ -56,6 +56,8 @@ describe('createScreenClient', () => {
     expect(call?.init?.credentials).toBe('include')
     expect(call?.init?.headers).toMatchObject({ authorization: 'Bearer t' })
     expect(call?.init?.body).toBeUndefined()
+    // A redirect would leave the declared path (or host): refused by fetch itself.
+    expect(call?.init?.redirect).toBe('error')
   })
 
   test.each([
@@ -81,16 +83,19 @@ describe('createScreenClient', () => {
   test('a filled detail endpoint (with %XX) is allowed; parameter names are checked', async () => {
     const r = recorder()
     const client = createScreenClient({ manifestUrl: MANIFEST, fetch: r.fetch })
-    const filled = fillEndpoint('/api/entries/{id}', 'id', 'a/b c')
-    await client.get(filled ?? '')
-    expect(r.calls[0]?.url.pathname).toBe('/api/entries/a%2Fb%20c')
+    await client.get(fillEndpoint('/api/entries/{id}', 'id', 'e-1') ?? '')
+    expect(r.calls[0]?.url.pathname).toBe('/api/entries/e-1')
+    // An escaped segment (an app filling its own path) still has to parse back to itself.
+    await client.get('/api/entries/a%2Fb%20c')
+    expect(r.calls[1]?.url.pathname).toBe('/api/entries/a%2Fb%20c')
+    await expect(client.get('/api/entries/%2E%2E')).rejects.toBeInstanceOf(ScreenProblemError)
     await expect(client.get('/api/x', { 'Bad Name': 'x' })).rejects.toBeInstanceOf(
       ScreenProblemError,
     )
     await expect(client.get('/api/x', { __proto__x: 'x' })).rejects.toBeInstanceOf(
       ScreenProblemError,
     )
-    expect(r.calls).toHaveLength(1)
+    expect(r.calls).toHaveLength(2)
   })
 
   test('fuzz: whatever the endpoint, a request only ever goes to the manifest origin', async () => {
@@ -173,6 +178,22 @@ describe('createScreenClient', () => {
       'AbortError',
     )
   })
+})
+
+test('a body larger than a screen reads is refused, declared or not', async () => {
+  const big = createScreenClient({
+    manifestUrl: MANIFEST,
+    fetch: (async () =>
+      new Response('[]', { headers: { 'content-length': '999999999' } })) as typeof fetch,
+  })
+  expect(((await big.get('/api/x').catch((e) => e)) as ScreenProblemError).problem.code).toBe(
+    'internal_error',
+  )
+  const huge = createScreenClient({
+    manifestUrl: MANIFEST,
+    fetch: (async () => new Response(`"${'x'.repeat(5_000_001)}"`)) as typeof fetch,
+  })
+  expect(((await huge.get('/api/x').catch((e) => e)) as ScreenProblemError).local).toBe(true)
 })
 
 describe('parseRetryAfter', () => {

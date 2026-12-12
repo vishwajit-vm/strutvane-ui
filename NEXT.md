@@ -50,7 +50,7 @@ Worktree `packages/_work/ui-screens`, branch `feat/admin-screens`, built on `fea
 - **Values** (`screen-values.tsx`, `screen-format.ts`): all text nodes; `code` `<pre>` + Copy (clipboard text);
   `json` collapsible `<details>` tree (6 levels / 200 keys, "Show more"); `badge` tone by class; `datetime` local +
   UTC title; numbers/durations in the locale; em dash for null.
-- **Catalog**: `ui.screen.*` (45 keys) in `src/core/messages.ts`.
+- **Catalog**: `ui.screen.*` (48 keys) in `src/core/messages.ts`.
 - **Plain design**: minimal styles for the new hooks (`src/design/plain/styles.ts`); hooks documented in
   `docs/design-contract.md` §7. README "Admin screens of add-ons" + manifest fields; CLAUDE.md invariant; changeset
   `.changeset/admin-screens.md` (minor).
@@ -63,10 +63,29 @@ Worktree `packages/_work/ui-screens`, branch `feat/admin-screens`, built on `fea
   `test/screens-grid.test.tsx` (cards, period control, concurrency ≤ 4, 404/422/shape/5xx per card, empty states,
   injection, axe), `test/types.test-d.ts` (narrowing, readonly, GET-only client).
 
+- **Independent security review** (security-reviewer agent on 21f0535..eb38169): no critical/high. All its
+  medium and low items are fixed with tests in the next commit:
+  - back-off after 429/503 has a floor (10 s timeline / 30 s grid, whatever `Retry-After` says, including `0` and
+    past dates), doubles per back-off in a row (max 5 min), stops after 5 (Retry button stays), and waits while
+    the page is hidden (`backOffWait`, `useBackOffRetry`);
+  - every screen query sets `retry: false` / `refetchOnWindowFocus: false` itself (`SCREEN_QUERY_OPTIONS`), so the
+    exported components behave the same under an app's own `QueryClient`;
+  - the timeline keeps at most `MAX_TIMELINE_ROWS` (1,000) rows (then "Load older" stops and says why); a poll that
+    shares no row with the screen while the server has more is not merged: "Show the latest" restarts from it; a
+    list page never holds more rows than `limit`;
+  - screen requests use `redirect: 'error'`; bodies over 5 MB are refused;
+  - row keys must be unreserved URL characters `[A-Za-z0-9._~-]` (else the row is left out), on top of L8;
+  - control and format characters in DATA values (bidi, zero-width, C0/C1, ESC) are shown visibly
+    (`visibleControls`: `␛`, `<U+202E>`), also in json keys and in what Copy puts on the clipboard;
+  - labels and cell text are cut before any regex or spread (huge inputs cost nothing); cell `title` ≤ 2,000;
+  - `<StrutvaneApp>` sends its `headers` (a bearer token) to screen endpoints only when the manifest is on the
+    API's origin.
+
 ### Deviations / decisions taken here (for the coordinator)
 1. Unknown screen types are **dropped with a warning** (RFC §3.7), not silently.
-2. Rows whose `rowKey` is unusable are **left out of the list** (counted), not a page error, so one bad row never
-   blanks the screen; they can't be opened (L8).
+2. Rows whose `rowKey` is unusable (empty, `.`, `..`, > 200 chars, or anything but `[A-Za-z0-9._~-]`) are **left
+   out of the list** (counted), not a page error, so one bad row never blanks the screen. Stricter than L8 asks:
+   slugs with spaces or non-ASCII as row keys are not supported by screens (inspector ids are UUIDs).
 3. The active tab is **derived from the filters** (no tab param in the URL); the time range uses `_range`
    (cannot collide with a declared param, which must start with a letter). `fromParam`/`toParam` are sent as ISO
    8601 instants `[now - preset, now]` (RFC does not say the format; months = 30 d, years = 365 d).
@@ -79,6 +98,9 @@ Worktree `packages/_work/ui-screens`, branch `feat/admin-screens`, built on `fea
 7. CSP: charts colour through React's style object (CSSOM) and widgets set `grid-column` the same way; no `style`
    attribute is authored in markup, no inline `<style>`. Not yet confirmed in a real browser under the framework's
    page CSP (RFC §6.1 "to be confirmed"): needs the e2e run.
+9. Not done: an e2e run in a real browser under the framework's page CSP (RFC §6.1); cache tests for sign-out
+   then sign-in as another person, and for impersonation, on a screen page (the keys start with actor and tenant
+   and the shell clears the cache on both; a workspace switch is tested).
 8. Designs (crisp, vivid) need styles for the new hooks (`widget-grid` 12-column grid, `chart-svg` height,
    `screen-layout` side panel); plain has minimal ones.
 

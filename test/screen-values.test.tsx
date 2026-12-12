@@ -27,6 +27,21 @@ describe('<ScreenValue>', () => {
     expect(await screen.findByText('Copied.')).toBeInTheDocument()
   })
 
+  it('Copy never puts a terminal escape or a bidi override on the clipboard', async () => {
+    const writeText = vi.fn(async () => undefined)
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    renderWithUI(
+      <ScreenValue
+        value={'select 1;\u001b]0;pwn\u0007\u202E--'}
+        format="code"
+        place="detail"
+        label="SQL"
+      />,
+    )
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Copy SQL' }))
+    expect(writeText).toHaveBeenCalledWith('select 1;\u241b]0;pwn\u2407<U+202E>--')
+  })
+
   it('code without a clipboard: no Copy button; a failed copy says nothing', async () => {
     vi.stubGlobal('navigator', { ...navigator, clipboard: undefined })
     renderWithUI(<ScreenValue value="x" format="code" place="detail" label="SQL" />)

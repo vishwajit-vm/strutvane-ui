@@ -58,7 +58,8 @@ const MAX_KEY_LENGTH = 200
 
 /**
  * A row key as path-segment text, or `undefined` when it can't identify a row safely: not a
- * string or finite number, or empty, `.`, `..` or longer than 200 characters (L8).
+ * string or finite number, empty, `.`, `..`, longer than 200 characters, or holding anything but
+ * unreserved URL characters `[A-Za-z0-9._~-]` (L8).
  *
  * @example
  * rowKeyText(42) // '42'
@@ -71,19 +72,22 @@ export function rowKeyText(value: unknown): string | undefined {
       : typeof value === 'number' && Number.isFinite(value)
         ? String(value)
         : undefined
-  if (text === undefined || text === '' || text === '.' || text === '..') return undefined
-  if (text.length > MAX_KEY_LENGTH) return undefined
+  if (text === undefined || text === '.' || text === '..') return undefined
+  // Unreserved characters only (ids, uuids, ulids, numbers): nothing that a proxy hop that decodes
+  // `%2F` or `%5C`, or decodes twice, could turn into a path separator.
+  if (text.length > MAX_KEY_LENGTH || !/^[A-Za-z0-9._~-]+$/.test(text)) return undefined
   return text
 }
 
 /**
  * The detail endpoint with its `{rowKey}` segment filled, or `undefined` when the value is refused
- * (see {@link rowKeyText}) or can't be encoded (a lone surrogate). The value is encoded as ONE
- * segment, so `a/b` stays inside its segment (`a%2Fb`).
+ * (see {@link rowKeyText}: empty, `.`, `..`, too long, or not unreserved characters only). The
+ * value is still encoded as ONE segment (defence in depth: a no-op for the characters allowed).
  *
  * @example
- * fillEndpoint('/api/entries/{id}', 'id', '0193 x') // '/api/entries/0193%20x'
+ * fillEndpoint('/api/entries/{id}', 'id', '0193-x') // '/api/entries/0193-x'
  * fillEndpoint('/api/entries/{id}', 'id', '..') // undefined
+ * fillEndpoint('/api/entries/{id}', 'id', 'a/b') // undefined
  */
 export function fillEndpoint(
   template: string,

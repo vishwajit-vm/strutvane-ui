@@ -63,12 +63,18 @@ describe('L8: the {rowKey} placeholder', () => {
     ['x'.repeat(201), undefined],
     ['\uD800', undefined], // a lone surrogate can't be encoded
     ['0193abc', '/api/entries/0193abc'],
+    ['0193-x_y.z~', '/api/entries/0193-x_y.z~'],
     [42, '/api/entries/42'],
     ['...', '/api/entries/...'],
-    ['a/b', '/api/entries/a%2Fb'],
-    ['a b?c#d', '/api/entries/a%20b%3Fc%23d'],
-    ["it's (x)*!", '/api/entries/it%27s%20%28x%29%2A%21'],
-    ['%2e%2e', '/api/entries/%252e%252e'],
+    // Anything but unreserved characters is refused, so no proxy that decodes `%2F`/`%5C` (or
+    // decodes twice) can turn a key into a path separator.
+    ['a/b', undefined],
+    ['a\\b', undefined],
+    ['a b?c#d', undefined],
+    ["it's (x)*!", undefined],
+    ['%2e%2e', undefined],
+    ['..%2F..%2Fadmin', undefined],
+    ['caf\u00e9', undefined],
   ])('%j → %s', (value, expected) => {
     expect(fillEndpoint('/api/entries/{id}', 'id', value)).toBe(expected)
   })

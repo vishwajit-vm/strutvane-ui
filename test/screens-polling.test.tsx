@@ -2,12 +2,14 @@
 // RFC-0016 §3.5, §6.1 "Request floods": a timeline with `refresh` polls its FIRST page only,
 // never faster than 10 s, only while the document is visible, merges new rows on top (older pages
 // stay), and stops after a 429 until Retry-After has passed.
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StrutvaneApp } from '../src/react/StrutvaneApp.tsx'
+import { MAX_TIMELINE_ROWS } from '../src/react/TableTimeline.tsx'
 import {
   ENTRIES_PATH,
+  json,
   makeEntries,
   problem,
   type ScreenServer,
@@ -127,4 +129,134 @@ describe('grid polling', () => {
     await vi.advanceTimersByTimeAsync(180_000)
     expect(widgets()).toHaveLength(before + 1)
   })
+})
+
+describe('back-off after 429 / 503', () => {
+  it('Retry-After: 0 or a past date never loops: at least the 10 s floor, doubling, then it stops', async () => {
+    const server = screenServer()
+    let mode: 'zero' | 'past' = 'zero'
+    server.respond = (url) =>
+      url.pathname === ENTRIES_PATH
+        ? problem(
+            429,
+            'rate_limited',
+            {},
+            {
+              'retry-after': mode === 'zero' ? '0' : 'Sun, 01 Jan 2023 00:00:00 GMT',
+            },
+          )
+        : undefined
+    render(<StrutvaneApp apiUrl="/api" appName="N" fetch={server.fetch} tenancy={false} />)
+    await screen.findByRole('alert', {}, { timeout: 4000 })
+    expect(listCalls(server)).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(9_000)
+    expect(listCalls(server)).toHaveLength(1)
+    mode = 'past'
+    await vi.advanceTimersByTimeAsync(1_500) // 10 s: retry 1
+    await waitFor(() => expect(listCalls(server)).toHaveLength(2))
+    await vi.advanceTimersByTimeAsync(19_000) // the next waits 20 s
+    expect(listCalls(server)).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(1_500)
+    await waitFor(() => expect(listCalls(server)).toHaveLength(3))
+    // 40 s, 80 s, 160 s, then no more automatic retries (Retry stays on screen).
+    for (const wait of [40_000, 80_000, 160_000]) {
+      const before = listCalls(server).length
+      await vi.advanceTimersByTimeAsync(wait + 500)
+      await waitFor(() => expect(listCalls(server)).toHaveLength(before + 1))
+    }
+    const settled = listCalls(server).length
+    await vi.advanceTimersByTimeAsync(600_000)
+    expect(listCalls(server)).toHaveLength(settled)
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+  })
+
+  it('no automatic retry while the page is hidden; it asks when the page shows again', async () => {
+    const server = screenServer()
+    let limited = true
+    server.respond = (url) =>
+      url.pathname === ENTRIES_PATH && limited
+        ? problem(503, 'service_unavailable', {}, { 'retry-after': '10' })
+        : undefined
+    render(<StrutvaneApp apiUrl="/api" appName="N" fetch={server.fetch} tenancy={false} />)
+    await screen.findByRole('alert', {}, { timeout: 4000 })
+    setVisibility('hidden')
+    limited = false
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(listCalls(server)).toHaveLength(1)
+    setVisibility('visible')
+    await waitFor(() => expect(listCalls(server)).toHaveLength(2))
+    await screen.findByRole('table', { name: 'Inspector' })
+  })
+})
+
+describe('row cap and skipped entries', () => {
+  it('a poll that shares no row with the screen is not merged: "Show the latest" restarts', async () => {
+    const server = screenServer()
+    await start(server)
+    // 60 new entries in 10 s: more than one page; the poll overlaps nothing on screen.
+    const flood = makeEntries(180).slice(0, 60)
+    server.entries = [...flood, ...server.entries]
+    await vi.advanceTimersByTimeAsync(10_500)
+    const note = await screen.findByText('More new entries arrived than this page shows at once.')
+    expect(screen.getAllByRole('row')).toHaveLength(51) // unchanged
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    await user.click(
+      within(note.closest('[data-sv-part="screen-skipped"]') as HTMLElement).getByRole('button', {
+        name: 'Show the latest',
+      }),
+    )
+    await waitFor(() =>
+      expect(screen.getAllByRole('row')[1]?.textContent).toMatch(/GET \/orders\/180/),
+    )
+    expect(screen.queryByText('More new entries arrived than this page shows at once.')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Load older' }))
+    await waitFor(() =>
+      expect(listCalls(server).at(-1)).toBe(`GET ${ENTRIES_PATH}?limit=50&cursor=c%3Ae-0131`),
+    )
+  })
+
+  it('a list page never holds more rows than it asked for', async () => {
+    const server = screenServer()
+    server.respond = (url) =>
+      url.pathname === ENTRIES_PATH
+        ? json({ data: server.entries, meta: { page: { size: 120, hasMore: false } } })
+        : undefined
+    await start(server)
+    expect(screen.getAllByRole('row')).toHaveLength(51)
+  })
+
+  it(`never keeps more than ${MAX_TIMELINE_ROWS} rows: then "Load older" stops and says why`, async () => {
+    const server = screenServer()
+    server.entries = makeEntries(1100)
+    server.manifest = manifestWithScreens({
+      screens: [
+        {
+          ...copy(inspectorScreen),
+          list: {
+            ...(copy(inspectorScreen)['list'] as object),
+            pageSize: { default: 100, max: 100 },
+          },
+        },
+      ],
+    })
+    await start(server)
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    for (let loaded = 100; loaded < MAX_TIMELINE_ROWS; loaded += 100) {
+      await user.click(screen.getByRole('button', { name: 'Load older' }))
+      await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(loaded + 101), {
+        timeout: 5000,
+      })
+    }
+    expect(screen.getByRole('button', { name: 'Load older' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Load older' }))
+    await waitFor(
+      () =>
+        expect(
+          screen.getByText('Showing the latest 1,000 entries. Use the filters to find older ones.'),
+        ).toBeInTheDocument(),
+      { timeout: 5000 },
+    )
+    expect(screen.getAllByRole('row')).toHaveLength(MAX_TIMELINE_ROWS + 1)
+    expect(screen.queryByRole('button', { name: 'Load older' })).toBeNull()
+  }, 60_000)
 })

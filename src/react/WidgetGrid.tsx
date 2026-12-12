@@ -43,7 +43,12 @@ import {
   sharedPeriods,
   type WidgetValue,
 } from '../core/screen-client.ts'
-import { EMPTY_VALUE, formatWidgetValue } from '../core/screen-format.ts'
+import {
+  EMPTY_VALUE,
+  formatWidgetValue,
+  truncateText,
+  visibleControls,
+} from '../core/screen-format.ts'
 import type { WidgetGridScreen } from '../core/screens.ts'
 import { TrendChart } from './charts.tsx'
 import { useStrutvane } from './context.ts'
@@ -55,6 +60,7 @@ import {
   MIN_REFRESH_SECONDS,
   pollInterval,
   problemOf,
+  SCREEN_QUERY_OPTIONS,
   screenKey,
   useBackOffRetry,
   useProblemText,
@@ -93,8 +99,14 @@ export function WidgetGrid(props: WidgetGridProps): ReactElement {
     queryKey: layoutKey,
     queryFn: async ({ signal }) =>
       readGridLayout(await client.get(screen.layout.endpoint, {}, signal)),
+    ...SCREEN_QUERY_OPTIONS,
   })
-  useBackOffRetry(layout.error, layout.errorUpdatedAt, layout.refetch)
+  useBackOffRetry(
+    layout.error,
+    layout.errorUpdatedAt,
+    layout.refetch,
+    MIN_REFRESH_SECONDS.grid * 1000,
+  )
   const limiter = useRef<Limiter>(createLimiter(MAX_CONCURRENT_WIDGETS))
   // Widgets that answered 404 (hidden for this actor): their card goes; the layout is read again
   // once, never in a loop.
@@ -245,8 +257,9 @@ function WidgetCard(props: CardProps): ReactElement {
       ),
     refetchInterval: pollInterval(screen.refresh?.seconds, MIN_REFRESH_SECONDS.grid),
     refetchIntervalInBackground: false,
+    ...SCREEN_QUERY_OPTIONS,
   })
-  useBackOffRetry(query.error, query.errorUpdatedAt, query.refetch)
+  useBackOffRetry(query.error, query.errorUpdatedAt, query.refetch, MIN_REFRESH_SECONDS.grid * 1000)
   const problem = problemOf(query.error)
   const { onGone } = props
   const notFound = problem?.status === 404
@@ -380,7 +393,9 @@ function WidgetBody(props: {
           {value.rows.map((row, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: group keys may repeat or be null; the order is the server's.
             <tr key={i}>
-              <td>{row.key ?? t('ui.screen.noValue')}</td>
+              <td>
+                {row.key === null ? t('ui.screen.noValue') : visibleControls(truncateText(row.key))}
+              </td>
               <td>
                 {row.value === null
                   ? EMPTY_VALUE

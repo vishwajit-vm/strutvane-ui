@@ -313,6 +313,10 @@ export const defaultMessages: MessageCatalog = Object.freeze({
   'ui.screen.loadMore': 'Load more',
   'ui.screen.loading': 'Loading…',
   'ui.screen.autoRefresh': 'Updates every {seconds} seconds while this page is open.',
+  'ui.screen.skipped': 'More new entries arrived than this page shows at once.',
+  'ui.screen.showLatest': 'Show the latest',
+  'ui.screen.capped':
+    'Showing the latest {count, plural, other {# entries}}. Use the filters to find older ones.',
   'ui.screen.newEntries': '{count, plural, one {# new entry} other {# new entries}}',
   'ui.screen.actions': 'Actions',
   'ui.screen.open': 'Details',

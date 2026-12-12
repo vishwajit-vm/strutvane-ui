@@ -595,7 +595,10 @@ function SignedIn(props: SignedInProps): ReactElement {
         manifestUrl: endpoints.manifest,
         credentials,
         ...(fetchFn ? { fetch: fetchFn } : {}),
-        ...(headers ? { headers } : {}),
+        // The API's own headers (a bearer token) go only to the API's origin.
+        ...(headers && new URL(endpoints.manifest).origin === new URL(endpoints.api).origin
+          ? { headers }
+          : {}),
       }),
     [endpoints, credentials, fetchFn, headers],
   )

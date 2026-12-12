@@ -69,11 +69,18 @@ import {
   MIN_REFRESH_SECONDS,
   pollInterval,
   problemOf,
+  SCREEN_QUERY_OPTIONS,
   screenKey,
   useBackOffRetry,
   useProblemText,
 } from './screen-hooks.ts'
 import { ScreenValue } from './screen-values.tsx'
+
+/**
+ * Most rows a timeline keeps on screen. Beyond it the oldest are dropped (and "Load older" stops),
+ * so a flood of recorded entries can't grow an open tab without bound.
+ */
+export const MAX_TIMELINE_ROWS = 1000
 
 /** Props of {@link TableTimeline}. */
 export interface TableTimelineProps {
@@ -355,11 +362,18 @@ function TimelineList(props: ListProps): ReactElement {
       readTimelinePage(
         await client.get(screen.list.endpoint, listParams(screen, query, { limit }), signal),
         screen.rowKey,
+        limit,
       ),
     refetchInterval: pollInterval(screen.refresh?.seconds, MIN_REFRESH_SECONDS.timeline),
     refetchIntervalInBackground: false,
+    ...SCREEN_QUERY_OPTIONS,
   })
-  useBackOffRetry(first.error, first.errorUpdatedAt, first.refetch)
+  useBackOffRetry(
+    first.error,
+    first.errorUpdatedAt,
+    first.refetch,
+    MIN_REFRESH_SECONDS.timeline * 1000,
+  )
 
   // The rows on screen: the first page, merged with each poll (new rows on top), plus older pages.
   const [rows, setRows] = useState<readonly ScreenRow[]>([])
@@ -367,21 +381,44 @@ function TimelineList(props: ListProps): ReactElement {
   const [olderError, setOlderError] = useState<Problem>()
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [added, setAdded] = useState(0)
+  // A poll that shares no row with the screen while the server has more: entries in between were
+  // not fetched. Never merged silently; "Show the latest" restarts from that page.
+  const [skipped, setSkipped] = useState<TimelinePage>()
+  // More than MAX_TIMELINE_ROWS rows: the oldest were dropped, so "Load older" can't continue.
+  const [capped, setCapped] = useState(false)
   const seenUpdate = useRef(0)
+  const startFrom = useCallback((page: TimelinePage) => {
+    setRows(page.rows.slice(0, MAX_TIMELINE_ROWS))
+    setOlder({ hasMore: page.hasMore, ...(page.nextCursor ? { cursor: page.nextCursor } : {}) })
+    setAdded(0)
+    setSkipped(undefined)
+    setCapped(false)
+  }, [])
   useEffect(() => {
     const page = first.data
     if (page === undefined || seenUpdate.current === first.dataUpdatedAt) return
     const initial = seenUpdate.current === 0
     seenUpdate.current = first.dataUpdatedAt
-    setRows((shown) => {
-      const merged = mergeRows(shown, uniqueRows(page.rows, screen.rowKey), screen.rowKey)
-      if (!initial) setAdded(merged.length - shown.length)
-      return merged
-    })
     // The chain of older pages starts at the FIRST load's cursor; polls never move it.
-    if (initial)
-      setOlder({ hasMore: page.hasMore, ...(page.nextCursor ? { cursor: page.nextCursor } : {}) })
-  }, [first.data, first.dataUpdatedAt, screen.rowKey])
+    if (initial) {
+      startFrom(page)
+      return
+    }
+    const fresh = uniqueRows(page.rows, screen.rowKey)
+    const shownKeys = new Set(rows.map((row) => rowKeyText(readDataKey(row, screen.rowKey))))
+    const overlaps = fresh.some((row) => shownKeys.has(rowKeyText(readDataKey(row, screen.rowKey))))
+    if (page.hasMore && !overlaps && rows.length > 0) {
+      setSkipped(page)
+      return
+    }
+    const merged = mergeRows(rows, fresh, screen.rowKey)
+    setAdded(merged.length - rows.length)
+    if (merged.length > MAX_TIMELINE_ROWS) {
+      setRows(merged.slice(0, MAX_TIMELINE_ROWS))
+      setCapped(true)
+      setOlder({ hasMore: false })
+    } else setRows(merged)
+  }, [first.data, first.dataUpdatedAt, screen.rowKey, rows, startFrom])
 
   const problem = problemOf(first.error)
   const { onIssues, onForbidden } = props
@@ -408,11 +445,20 @@ function TimelineList(props: ListProps): ReactElement {
               signal,
             ),
             screen.rowKey,
+            limit,
           ),
         staleTime: Number.POSITIVE_INFINITY,
+        ...SCREEN_QUERY_OPTIONS,
       })
-      setRows((shown) => uniqueRows([...shown, ...page.rows], screen.rowKey))
-      setOlder({ hasMore: page.hasMore, ...(page.nextCursor ? { cursor: page.nextCursor } : {}) })
+      const next = uniqueRows([...rows, ...page.rows], screen.rowKey)
+      if (next.length > MAX_TIMELINE_ROWS) {
+        setRows(next.slice(0, MAX_TIMELINE_ROWS))
+        setCapped(true)
+        setOlder({ hasMore: false })
+      } else {
+        setRows(next)
+        setOlder({ hasMore: page.hasMore, ...(page.nextCursor ? { cursor: page.nextCursor } : {}) })
+      }
     } catch (error) {
       setOlderError(problemOf(error))
     } finally {
@@ -439,7 +485,7 @@ function TimelineList(props: ListProps): ReactElement {
   }
   const showRetry =
     problem !== undefined &&
-    (problem.status === 503 || problem.status === 0 || problem.status >= 500)
+    (problem.status === 429 || problem.status === 0 || problem.status >= 500)
 
   const status = first.isPending
     ? t('ui.screen.loading')
@@ -496,6 +542,17 @@ function TimelineList(props: ListProps): ReactElement {
             </Button>
           ) : null}
         </Alert>
+      ) : null}
+      {skipped !== undefined ? (
+        <Alert tone="info" role="status" data-sv-part="screen-skipped">
+          {t('ui.screen.skipped')}{' '}
+          <Button size="sm" onClick={() => startFrom(skipped)}>
+            {t('ui.screen.showLatest')}
+          </Button>
+        </Alert>
+      ) : null}
+      {capped ? (
+        <p data-sv-part="screen-capped">{t('ui.screen.capped', { count: MAX_TIMELINE_ROWS })}</p>
       ) : null}
       <p role="status" aria-live="polite" data-sv-part="screen-status">
         {status}
@@ -632,9 +689,15 @@ function TimelineDetail(
   const query = useQuery({
     queryKey: screenKey(props.scope, screen.id, 'detail', props.rowKeyValue),
     enabled: endpoint !== undefined,
+    ...SCREEN_QUERY_OPTIONS,
     queryFn: async ({ signal }) => readDetailRow(await client.get(endpoint ?? '', {}, signal)),
   })
-  useBackOffRetry(query.error, query.errorUpdatedAt, query.refetch)
+  useBackOffRetry(
+    query.error,
+    query.errorUpdatedAt,
+    query.refetch,
+    MIN_REFRESH_SECONDS.timeline * 1000,
+  )
   const panel = useRef<HTMLElement>(null)
   useEffect(() => {
     panel.current?.focus()

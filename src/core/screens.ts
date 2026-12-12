@@ -254,7 +254,12 @@ const UNSAFE_CHARACTERS = /[\p{Cc}\p{Cf}]/gu
  */
 export function cleanText(value: unknown, cap: number): string | undefined {
   if (typeof value !== 'string') return undefined
-  const text = value.replace(UNSAFE_CHARACTERS, ' ').replace(/\s+/g, ' ').trim()
+  // Cut first (a multi-megabyte label costs nothing), with room for removed characters.
+  const text = value
+    .slice(0, cap * 4)
+    .replace(UNSAFE_CHARACTERS, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
   if (text === '') return undefined
   const characters = [...text]
   return characters.length <= cap ? text : `${characters.slice(0, cap - 1).join('')}…`
