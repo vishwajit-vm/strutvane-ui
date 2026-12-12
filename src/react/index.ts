@@ -45,6 +45,12 @@ export {
   ForgotPassword,
   type ForgotPasswordProps,
 } from './ForgotPassword.tsx'
+export {
+  ManyToManyLinks,
+  type ManyToManyLinksProps,
+  RecordLinks,
+  type RecordLinksProps,
+} from './ManyToManyLinks.tsx'
 export { BackButton, type Crumb, PageHeading, type PageHeadingProps } from './PageHeading.tsx'
 export {
   type PasswordConfirmation,
@@ -84,13 +90,16 @@ export {
   virtualWindow,
 } from './ResourceList.tsx'
 export {
+  type RecordLookup,
   type RelationOption,
   type RelationOptionsResult,
   recordTitle,
   relationId,
   useDebouncedValue,
+  useRecordLookup,
   useRelationLabel,
   useRelationOptions,
+  useTargetOptions,
 } from './relations.ts'
 export {
   Link,

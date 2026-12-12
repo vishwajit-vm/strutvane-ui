@@ -20,6 +20,9 @@
  * 8. **Retries are idempotent**: one `Idempotency-Key` per user action, reused while the outcome is
  *    unknown (network error, 5xx, 429), replaced after success or a definitive 4xx answer.
  *
+ * Many-to-many links (RFC-0011) show under the edit form (never on create: a record without an id
+ * has nothing to link yet). They save at once, not with Save.
+ *
  * Read-only rules: `readOnly` fields are hidden on create and shown read-only on edit; `writeOnce`
  * fields are editable on create and read-only on edit. Read-only values are never submitted.
  *
@@ -60,7 +63,7 @@ import { createIdempotencyKey } from '../core/ids.ts'
 import { fieldDomId, firstInvalidField, routeIssues, uniqueMessages } from '../core/issues.ts'
 import {
   isApiProblemError,
-  NETWORK_ERROR_CODE,
+  isUnknownOutcome,
   problemBannerText,
   problemIssues,
 } from '../core/problems.ts'
@@ -77,6 +80,7 @@ import { useStrutvane } from './context.ts'
 import { ModalDialog } from './Dialog.tsx'
 import { useSkins } from './design-hooks.ts'
 import { errorMessages, FieldShell } from './FieldShell.tsx'
+import { RecordLinks } from './ManyToManyLinks.tsx'
 import { type Crumb, PageHeading } from './PageHeading.tsx'
 import { useNavigationBlocker } from './router.tsx'
 
@@ -178,7 +182,7 @@ export function orderedFieldNames(fields: readonly FieldDescriptor[], values: Va
  * NEW request (with new values), so it gets a new key.
  */
 export function keepIdempotencyKey(problem: Problem): boolean {
-  return problem.code === NETWORK_ERROR_CODE || problem.status >= 500 || problem.status === 429
+  return isUnknownOutcome(problem)
 }
 
 // ─── Component ───────────────────────────────────────────────────────────────────────────────────
@@ -437,100 +441,107 @@ function ResourceFormInner({
       ? t('ui.form.create', { resource: resourceText })
       : t('ui.form.edit', { resource: resourceText })
   return (
-    <form
-      aria-labelledby={`${ids}-title`}
-      noValidate
-      data-sv-part="form"
-      onKeyDown={(e) => {
-        // Escape leaves the form like Cancel (and asks first when there are changes).
-        if (e.key === 'Escape' && onCancel && !e.defaultPrevented) {
-          e.preventDefault()
-          onCancel()
-        }
-      }}
-      onSubmit={(e) => {
-        e.preventDefault()
-        if (submitting.current) return
-        submitting.current = true
-        clearServerErrors()
-        void form.handleSubmit().finally(() => {
-          submitting.current = false
-        })
-      }}
-    >
-      <PageHeading
-        title={title}
-        titleId={`${ids}-title`}
-        {...(breadcrumbs ? { breadcrumbs } : {})}
-        {...(parent ? { parent } : {})}
-      />
-
-      {banner.length > 0 && (
-        <Alert tone="danger" ref={bannerRef} role="alert" tabIndex={-1}>
-          {banner.map((m) => (
-            <p key={m}>{m}</p>
-          ))}
-        </Alert>
-      )}
-
-      {fields.map(({ field, readOnly }) =>
-        field.type === 'array' && Object.keys(itemProperties(field)).length > 0 ? (
-          <ArrayFieldEditor
-            key={field.name}
-            form={form}
-            field={field}
-            readOnly={readOnly}
-            idScope={ids}
-            validator={validator(field)}
-            renderField={renderField}
-          />
-        ) : (
-          renderField(field, field.name, readOnly)
-        ),
-      )}
-
-      <form.Subscribe selector={(s) => s.isSubmitting}>
-        {(isSubmitting) => (
-          <div data-sv-part="form-actions">
-            <Button type="submit" variant="primary" disabled={isSubmitting}>
-              {mode === 'create'
-                ? t('ui.form.submitCreate', { resource: resourceText })
-                : t('ui.form.submitEdit')}
-            </Button>
-            {onCancel && <Button onClick={onCancel}>{t('ui.form.cancel')}</Button>}
-          </div>
-        )}
-      </form.Subscribe>
-      {pendingLeave ? (
-        <ModalDialog
-          role="alertdialog"
-          title={t('ui.form.unsavedTitle')}
-          description={t('ui.form.unsavedBody')}
-          initialFocus={keepEditing}
-          onClose={() => setPendingLeave(undefined)}
-          size="sm"
-          footer={
-            <>
-              <Button ref={keepEditing} onClick={() => setPendingLeave(undefined)}>
-                {t('ui.form.keepEditing')}
-              </Button>
-              <Button
-                variant="danger"
-                onClick={() => {
-                  const proceed = pendingLeave
-                  setPendingLeave(undefined)
-                  saved.current = true
-                  setDirty(false)
-                  proceed()
-                }}
-              >
-                {t('ui.form.discard')}
-              </Button>
-            </>
+    <>
+      <form
+        aria-labelledby={`${ids}-title`}
+        noValidate
+        data-sv-part="form"
+        onKeyDown={(e) => {
+          // Escape leaves the form like Cancel (and asks first when there are changes).
+          if (e.key === 'Escape' && onCancel && !e.defaultPrevented) {
+            e.preventDefault()
+            onCancel()
           }
+        }}
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (submitting.current) return
+          submitting.current = true
+          clearServerErrors()
+          void form.handleSubmit().finally(() => {
+            submitting.current = false
+          })
+        }}
+      >
+        <PageHeading
+          title={title}
+          titleId={`${ids}-title`}
+          {...(breadcrumbs ? { breadcrumbs } : {})}
+          {...(parent ? { parent } : {})}
         />
+
+        {banner.length > 0 && (
+          <Alert tone="danger" ref={bannerRef} role="alert" tabIndex={-1}>
+            {banner.map((m) => (
+              <p key={m}>{m}</p>
+            ))}
+          </Alert>
+        )}
+
+        {fields.map(({ field, readOnly }) =>
+          field.type === 'array' && Object.keys(itemProperties(field)).length > 0 ? (
+            <ArrayFieldEditor
+              key={field.name}
+              form={form}
+              field={field}
+              readOnly={readOnly}
+              idScope={ids}
+              validator={validator(field)}
+              renderField={renderField}
+            />
+          ) : (
+            renderField(field, field.name, readOnly)
+          ),
+        )}
+
+        <form.Subscribe selector={(s) => s.isSubmitting}>
+          {(isSubmitting) => (
+            <div data-sv-part="form-actions">
+              <Button type="submit" variant="primary" disabled={isSubmitting}>
+                {mode === 'create'
+                  ? t('ui.form.submitCreate', { resource: resourceText })
+                  : t('ui.form.submitEdit')}
+              </Button>
+              {onCancel && <Button onClick={onCancel}>{t('ui.form.cancel')}</Button>}
+            </div>
+          )}
+        </form.Subscribe>
+        {pendingLeave ? (
+          <ModalDialog
+            role="alertdialog"
+            title={t('ui.form.unsavedTitle')}
+            description={t('ui.form.unsavedBody')}
+            initialFocus={keepEditing}
+            onClose={() => setPendingLeave(undefined)}
+            size="sm"
+            footer={
+              <>
+                <Button ref={keepEditing} onClick={() => setPendingLeave(undefined)}>
+                  {t('ui.form.keepEditing')}
+                </Button>
+                <Button
+                  variant="danger"
+                  onClick={() => {
+                    const proceed = pendingLeave
+                    setPendingLeave(undefined)
+                    saved.current = true
+                    setDirty(false)
+                    proceed()
+                  }}
+                >
+                  {t('ui.form.discard')}
+                </Button>
+              </>
+            }
+          />
+        ) : null}
+      </form>
+      {/* Edit only (a new record has no id to link yet): many-to-many links save at once, apart
+        from Save, outside the form so the picker never submits it (RFC-0011 §3). */}
+      {mode === 'edit' && initial !== undefined ? (
+        <RecordLinks resource={resource} record={initial} />
       ) : null}
-    </form>
+    </>
   )
 }
 

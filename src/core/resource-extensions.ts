@@ -11,10 +11,13 @@
  * - `routeKey`: the field used in record URLs (`/posts/hello-world`, route model binding
  *   `{post:slug}`, decision #55). Without it, URLs use the id.
  * - `ui.order`, `ui.badge`, `ui.permission`: the rest of the sidebar entry shape (decision #50).
+ * - `relations` (RFC-0011): many-to-many relations, validated by `many-to-many.ts` and kept as
+ *   `manyToMany`, so a raw, unvalidated `relations` member never reaches a component.
  *
  * @module
  */
 import type { ResourceDescriptor } from '@strutvane/framework/contracts'
+import type { ManyToManyRelation } from './many-to-many.ts'
 import type { ApiRecord } from './types.ts'
 
 /** The v2 extras a descriptor may carry. All optional. */
@@ -27,6 +30,8 @@ export interface UiResourceExtensions {
   readonly navOrder?: number
   /** Short sidebar badge, such as a count. */
   readonly navBadge?: string | number
+  /** Validated many-to-many relations (RFC-0011); absent when the server sent none. */
+  readonly manyToMany?: readonly ManyToManyRelation[]
 }
 
 /** A descriptor as the UI sees it: the contract plus the v2 extras. */

@@ -126,6 +126,7 @@ It checks every slot, WCAG AA contrast for every token pair in both themes (at e
 **Detail pages**
 - Every field, with belongsTo values linking to the related record (when the viewer may open it).
 - **Related records**: each resource whose belongsTo points at this one gets a small list under the record (a customer's orders), filtered by the foreign key, permission-aware like every list. Explicit `hasMany` fields in the manifest work the same way.
+- **Many-to-many links** (hub RFC-0011): a product's tags, on its detail and edit pages, when the manifest describes the relation for this viewer. The linked records are read page by page from the pivot table's API (`GET /api/product-tag?filter[product_id][eq]=1`), titled through the related resource's own API (a record the viewer can't see shows as "hidden record"), added with a searchable picker (`POST /api/product-tag`) and removed after a confirmation (`DELETE /api/product-tag/<id>`). Links save at once, apart from Save. Only the controls the manifest allows are shown, and the server's refusals (already linked, no permission, gone) show as clear messages. Not on the create page: a new record has nothing to link yet.
 
 **Navigation**
 - A sidebar from the manifest: one entry per resource the viewer may list, grouped, ordered (`order`, then A to Z, ungrouped first), with badges; a drawer on phones.
@@ -175,7 +176,7 @@ Widgets resolve `Resource.field` → `field.widget` → field type → `default`
 
 ## Manifest fields the UI reads (RFC-0005, proposed)
 
-Optional on each resource: `maxPerPage` (1–100), `routeKey` (a unique slug/uuid field used in URLs), `ui.order` and `ui.badge` (sidebar). Absent or malformed values are ignored, so the UI works with any framework version. See [docs/rfcs/0005-manifest-ui-fields.md](docs/rfcs/0005-manifest-ui-fields.md).
+Optional on each resource: `maxPerPage` (1–100), `routeKey` (a unique slug/uuid field used in URLs), `ui.order` and `ui.badge` (sidebar), and `relations` (many-to-many relations, hub RFC-0011: entries of `kind: "manyToMany"` with the related resource, its title field and the pivot's path, keys, `maxPerPage` and `capabilities`; other kinds are ignored, a malformed entry is skipped with a warning). Absent or malformed values are ignored, so the UI works with any framework version. See [docs/rfcs/0005-manifest-ui-fields.md](docs/rfcs/0005-manifest-ui-fields.md).
 
 ## Development
 

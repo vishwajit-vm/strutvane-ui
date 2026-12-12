@@ -6,8 +6,9 @@
  * - **Errors** (the manifest is refused): wrong `manifestVersion`, missing or mistyped required
  *   members, duplicate resource names, a `titleField` that is not a field, a field name that is not
  *   a plain identifier (it would end up in URLs and DOM ids).
- * - **Warnings** (the manifest is used, the item is dropped): an unknown filter operator. The UI
- *   then simply does not offer it; failing closed means never sending what the server may refuse.
+ * - **Warnings** (the manifest is used, the item is dropped): an unknown filter operator, or a
+ *   malformed many-to-many relation (RFC-0011, `many-to-many.ts`). The UI then simply does not
+ *   offer it; failing closed means never sending what the server may refuse.
  *
  * Unknown extra members are ignored, so a newer server can add metadata without breaking older UIs.
  *
@@ -27,8 +28,9 @@ import {
   type ResourceManifest,
 } from '@strutvane/framework/contracts'
 import { FIELD_NAME_PATTERN, isFilterOperator } from './filter-builder.ts'
+import { parseManyToManyRelations } from './many-to-many.ts'
 import { ApiProblemError, networkProblem, problemFromResponse } from './problems.ts'
-import { withUiExtensions } from './resource-extensions.ts'
+import { type UiResourceDescriptor, withUiExtensions } from './resource-extensions.ts'
 
 /** Result of {@link parseManifest}. */
 export type ManifestParseResult =
@@ -240,7 +242,13 @@ function parseResource(c: Checker, raw: unknown, at: string): ResourceDescriptor
     audited: c.bool(raw, 'audited', at),
     ...(ui ? { ui } : {}),
   }
-  return withUiExtensions(descriptor, raw)
+  // Many-to-many relations (RFC-0011): a malformed entry is dropped with a warning, never a reason
+  // to refuse the whole manifest; an older server sends none and the screens stay as they were.
+  const manyToMany = parseManyToManyRelations(raw['relations'], at, (w) => c.warnings.push(w))
+  const extended: UiResourceDescriptor = withUiExtensions(descriptor, raw)
+  const withRelations: UiResourceDescriptor =
+    manyToMany.length > 0 ? { ...extended, manyToMany } : extended
+  return withRelations
 }
 
 /** Validate an untrusted value as a {@link ResourceManifest}. Never throws. */

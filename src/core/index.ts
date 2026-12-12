@@ -80,6 +80,18 @@ export {
   parseManifest,
 } from './manifest-client.ts'
 export {
+  isSafeApiPath,
+  type LinkSection,
+  linkKeyValue,
+  linkProblemKey,
+  linkSections,
+  type ManyToManyCapabilities,
+  type ManyToManyPivot,
+  type ManyToManyRelation,
+  manyToManyRelationsOf,
+  parseManyToManyRelations,
+} from './many-to-many.ts'
+export {
   defaultMessages,
   formatMessage,
   formatTemplate,
@@ -103,6 +115,7 @@ export {
   INTERNAL_ERROR_CODE,
   isApiProblemError,
   isProblem,
+  isUnknownOutcome,
   NETWORK_ERROR_CODE,
   networkProblem,
   pathToField,

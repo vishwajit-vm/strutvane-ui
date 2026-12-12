@@ -1,3 +1,60 @@
+# feat/belongs-to-many-links: many-to-many links in the admin (H-02, hub RFC-0011 accepted 2026-12-12)
+
+Local branch `feat/belongs-to-many` (from ui `origin/main` 0.4.0, d4d4d88), pushed as
+`feat/belongs-to-many-links`. No PR, no merge, no `changeset version`. Framework issue #29.
+
+## 2026-12-12 (account A, agent session)
+- **Core (`src/core/many-to-many.ts`):** UI-side types mirroring RFC-0011 §1 (`ManyToManyRelation`,
+  `ManyToManyPivot`, `ManyToManyCapabilities`; declared here because the `^0.4.0` peer's contracts
+  don't have them). `parseManyToManyRelations` (absent → none; not an array / malformed entry →
+  dropped with a warning, never a refused manifest; unknown kind → ignored silently; names, keys
+  and title field plain identifiers, pivot path a safe path, `maxPerPage` 1–100, three boolean
+  capabilities, two different keys, duplicate names dropped). `parseManifest` stores the result as
+  `manyToMany` on the descriptor (the raw `relations` member never reaches a component).
+  `linkSections` (deny by default: `list` capability + target in this actor's manifest; unknown
+  title field → `id`), `linkKeyValue` (each key in the JSON type of the linked resource's `id`
+  field; never a changed number past 2^53), `linkProblemKey` (RFC-0011 §3a codes → `ui.links.*`:
+  422 `unique`/`unique_combination` and 409 `conflict` → already linked; 422 `not_found` issue →
+  record gone/hidden; 403; 404). `isUnknownOutcome` moved to `problems.ts` (shared with the form's
+  `keepIdempotencyKey`).
+- **React (`src/react/ManyToManyLinks.tsx`):** `RecordLinks` (all sections of a record) and
+  `ManyToManyLinks` (one relation). Shown on `ResourceDetail` and under the `ResourceForm` edit
+  form (outside the `<form>`, never on create). Lists links from `GET /api/<pivot>?filter[fk][eq]=id`
+  page by page (`≤ pivot.maxPerPage`, "Show more", count from `meta.page.total`), titles through
+  the target's list API (batched `filter[id][in]`, shared cache with relation labels,
+  `useRecordLookup`), "hidden record" for ids the target doesn't return, a link to the record when
+  the target allows `view`. Add (attach + target `list`): searchable picker over the target's list
+  API (`useTargetOptions`, now shared with the belongsTo picker, pages ≤ both caps), already-linked
+  excluded, `POST /api/<pivot>` with typed keys. Remove (detach): confirmation (Cancel focused),
+  `DELETE /api/<pivot>/<row id>`. One write at a time, idempotency key kept only while the outcome
+  is unknown, errors in the section by code, list reloaded after every write, 401 → sign in again.
+  All server text rendered as React text. Catalog keys `ui.links.*` (`src/core/messages.ts`).
+- **Tests:** `test/core/many-to-many.test.ts` (parser table + 1,000-run fuzz, parseManifest
+  integration + 500-run fuzz, linkSections, linkKeyValue, linkProblemKey, isUnknownOutcome);
+  `test/many-to-many-links.test.tsx` (list/count/links/hidden/show more/page caps/empty/failed
+  list; deny by default: no `relations`, no `list`, target missing, malformed, list-only, target
+  without `list`/`view`; add with typed body, duplicate 422 + reload, 403/422 not_found/409,
+  idempotency on retry, search; remove with confirm, cancel, 404/403; HTML as text; edit vs create
+  screen; axe; wire test with the real HTTP client: exact URLs, bodies, headers, no `include=`);
+  `test/types.test-d.ts` (readonly, kind, required pivot, component props).
+- **Changeset:** `.changeset/many-to-many-links.md` (minor). README "What you get" and "Manifest
+  fields" updated.
+- **Gate** (`npm ci` + `npm.cmd run ci`, logs `packages/_work/_test-logs/ui-h02-1212-gate*.log`):
+  runs 4, 5, 6 in a row green, each 43 files / 736 tests, coverage 97.16 / 93.19 / 96.89 / 98.55.
+  Runs 2 and 3 before them failed on machine load only (CPU 100% with another agent's framework
+  gate: vitest "Timeout waiting for worker to respond" on 10 files; then one `findByRole` timeout in
+  the unchanged `ResourceForm.test.tsx`, green alone and in runs 4–6). Run 1 was green too.
+- **Against framework 0.4.2 from npm** (`npm install --no-save @strutvane/framework@0.4.2`, then
+  `npm ci` to restore): tsc clean, 43 files / 736 tests green, build OK. The committed dev pin stays
+  `0.4.0` because `test/packaging.test.ts` requires the dev copy to equal the peer floor (`^0.4.0`).
+- **Not done / next:**
+  - End-to-end against a real framework that sends `relations` (needs framework
+    `feat/manifest-belongs-to-many` released, 0.5.0): then raise the peer per RFC-0011
+    Compatibility (the RFC says the first 0.4.N; with the coordinator's 0.5.0 plan it becomes a
+    0.5 floor, which `test/packaging.test.ts` will need to follow).
+  - Hub RFC-0011 Compatibility text still says "patch in the 0.4 line"; needs an amendment.
+  - Design packages (crisp, vivid) may want to style `data-sv-part="links"` / `link` / `link-picker`.
+
 # feat/framework-0.4: @strutvane/ui for the 0.4 core train (2026-12-06)
 
 - Peer `@strutvane/framework` `^0.4.0`, dev dependency `0.4.0`; new `test/packaging.test.ts` keeps

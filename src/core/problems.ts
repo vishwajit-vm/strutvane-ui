@@ -256,6 +256,20 @@ export function problemBannerText(
   return key !== undefined ? msg(key) : problem.title
 }
 
+/**
+ * Is the outcome of a write still unknown after this problem? Only when there was no answer
+ * (offline), a server error, or rate limiting: then a retry must reuse the same idempotency key,
+ * so the server never applies the action twice. A definitive answer (any other 4xx) makes the
+ * next attempt a new request with a new key.
+ *
+ * @example
+ * isUnknownOutcome(networkProblem()) // true
+ * isUnknownOutcome({ status: 422, code: 'validation_failed', … }) // false
+ */
+export function isUnknownOutcome(problem: Problem): boolean {
+  return problem.code === NETWORK_ERROR_CODE || problem.status >= 500 || problem.status === 429
+}
+
 /** Codes whose catalogue message wins over the server's `detail`. */
 const CATALOGUE_FIRST: ReadonlySet<string> = new Set(['write_cancelled', 'csrf_token_mismatch'])
 

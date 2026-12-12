@@ -94,3 +94,41 @@ describe('react', () => {
     void wrong
   })
 })
+
+describe('many-to-many relations (RFC-0011)', () => {
+  test('a relation is readonly, has one known kind, and needs its pivot', async () => {
+    const { linkKeyValue, manyToManyRelationsOf } = await import('../src/core/index.ts')
+    type Relation = import('../src/core/index.ts').ManyToManyRelation
+    expectTypeOf<Relation['kind']>().toEqualTypeOf<'manyToMany'>()
+    expectTypeOf<Relation['pivot']['capabilities']>().toEqualTypeOf<{
+      readonly list: boolean
+      readonly attach: boolean
+      readonly detach: boolean
+    }>()
+    expectTypeOf(manyToManyRelationsOf).returns.toEqualTypeOf<readonly Relation[]>()
+    expectTypeOf(linkKeyValue).returns.toEqualTypeOf<string | number>()
+    const relation = {} as Relation
+    // @ts-expect-error: readonly
+    relation.name = 'x'
+    // @ts-expect-error: readonly
+    relation.pivot.capabilities.attach = true
+    // @ts-expect-error: only manyToMany is a kind the UI renders
+    const other: Relation = { ...relation, kind: 'hasMany' }
+    // @ts-expect-error: the pivot is required
+    const noPivot: Relation = {
+      name: 'tags',
+      kind: 'manyToMany',
+      label: 'Tags',
+      target: 'Tag',
+      titleField: 'name',
+    }
+    void other
+    void noPivot
+  })
+
+  test('the link section takes a record and a resource', async () => {
+    const { ManyToManyLinks, RecordLinks } = await import('../src/react/index.ts')
+    expectTypeOf(RecordLinks).parameter(0).toHaveProperty('record').toEqualTypeOf<ApiRecord>()
+    expectTypeOf(ManyToManyLinks).parameter(0).toHaveProperty('relation')
+  })
+})
