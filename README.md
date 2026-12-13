@@ -4,7 +4,7 @@
 
 **The behaviour of the Strutvane admin: auto CRUD screens, the sidebar, the command palette, shortcuts and every UX convenience, rendered from the resource manifest through a design you choose.**
 
-[![Status: pre-release](https://img.shields.io/badge/status-pre--release-orange)](https://github.com/vishwajit-vm/strutvane/blob/main/docs/14-roadmap.md)
+[![npm](https://img.shields.io/npm/v/@strutvane/ui)](https://www.npmjs.com/package/@strutvane/ui)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Part of Strutvane](https://img.shields.io/badge/ecosystem-Strutvane-1f3a5f)](https://github.com/vishwajit-vm/strutvane)
@@ -12,13 +12,23 @@
 </div>
 
 > [!NOTE]
-> **Status: 0.2 (v2) in pre-release (`next`).** v2 splits the UI into behaviour (this package) and look (a design package: Crisp, Vivid, or your own). Upgrading from 0.1? Read [docs/migrating-from-v1.md](docs/migrating-from-v1.md).
+> **Status: released as plain 0.x on npm (see the badge); API changes are listed in the [CHANGELOG](CHANGELOG.md).** v2 splits the UI into behaviour (this package) and look (a design package: Crisp, Vivid, or your own). Upgrading from 0.1? Read [docs/migrating-from-v1.md](docs/migrating-from-v1.md).
 
 ## What it is
 
 Strutvane UI is part of **[Strutvane](https://github.com/vishwajit-vm/strutvane)**, a TypeScript framework and package ecosystem for enterprise B2B applications: declare models, run one command, get migrations, a secured CRUD API, auth, RBAC, tenancy and a complete UI.
 
 This package is that UI's **behaviour**. It reads the resource manifest (`GET /.well-known/strutvane.json`) and draws a list, detail, create and edit page for every resource, plus the sidebar, with zero per-resource code. It has **no look of its own**: every pixel comes from a **design** (`defineDesign()`), so switching from Crisp to Vivid changes every screen without touching one. It talks to the backend only over HTTP.
+
+## Installation
+
+A new app gets this package from `npm create strutvane`, which also installs the framework and a design. To add it to an existing app:
+
+```bash
+npm install @strutvane/ui
+```
+
+It needs the peer **`@strutvane/framework` `^0.5.0`** (ui 0.5 goes with framework 0.5), React 19 and a design such as `@strutvane/design-crisp`.
 
 ## Entry points
 
@@ -126,9 +136,16 @@ It checks every slot, WCAG AA contrast for every token pair in both themes (at e
 **Detail pages**
 - Every field, with belongsTo values linking to the related record (when the viewer may open it).
 - **Related records**: each resource whose belongsTo points at this one gets a small list under the record (a customer's orders), filtered by the foreign key, permission-aware like every list. Explicit `hasMany` fields in the manifest work the same way.
+- **Many-to-many links** (hub RFC-0011): a product's tags, on its detail and edit pages, when the manifest describes the relation for this viewer. The linked records are read page by page from the pivot table's API (`GET /api/product-tag?filter[product_id][eq]=1`), titled through the related resource's own API (a record the viewer can't see shows as "hidden record"), added with a searchable picker (`POST /api/product-tag`) and removed after a confirmation (`DELETE /api/product-tag/<id>`). Links save at once, apart from Save. Only the controls the manifest allows are shown, and the server's refusals (already linked, no permission, gone) show as clear messages. Not on the create page: a new record has nothing to link yet.
+
+**Admin screens of add-ons** (hub RFC-0016, framework 0.5)
+- An add-on (the inspector, dashboards…) ships no UI code: it registers screens with the framework, and the manifest lists the ones this viewer may open (`screens`, plus plain links in `navigation`). The admin adds each to the sidebar, the palette and the home page, and draws it at its `path`. Unknown paths and screens whose endpoint answers 403/404 look the same ("not found or no access").
+- **`table-timeline`** (the inspector): newest-first table, **Load older** (cursor paging, the cursor sent back exactly as received), tabs and filters **in the page URL** (`/inspector?type=query&request_id=…`, only declared filters and options are read or sent), an optional time range, a **details panel** (fields with `showIf`, `code` with Copy, `json` as a collapsible tree), drill-down links built only from validated screen paths, and polling of the first page (≥ 10 s, only while the page is visible, paused after a 429 until `Retry-After`).
+- **`widget-grid`** (dashboards): `stat`, `line`, `bar` and `table` cards, each fetched on its own (at most 4 at a time), one **page period control** from the periods every card shares (`?period=30d`), a small control on a card with other periods; minimal SVG charts in the design's chart colours, each with its data as a visually hidden table.
+- **Safe by default:** every label and value is a text node (never HTML; bidi and control characters are stripped from labels); endpoints must be same-site paths and are resolved only against the manifest's origin, GET only; the `{rowKey}` placeholder is never filled with an empty, `.` or `..` value; a malformed entry is skipped with a warning and never refuses the manifest. Screen data is cached per actor and tenant and cleared on sign-out and workspace switches.
 
 **Navigation**
-- A sidebar from the manifest: one entry per resource the viewer may list, grouped, ordered (`order`, then A to Z, ungrouped first), with badges; a drawer on phones.
+- A sidebar from the manifest: one entry per resource the viewer may list, plus the manifest's admin screens and links, grouped, ordered (`order`, then A to Z, ungrouped first), with badges; a drawer on phones.
 - **Breadcrumbs** and **Back** on every page: Back returns to the list with its page, filters and sort (they live in the URL); on a direct link it goes to the parent page instead of leaving the app.
 - **Command palette** (Ctrl/Cmd+K or `/`): screens, records (searched on the server, only what the viewer may see) and actions (New post, switch theme, shortcuts).
 - **Shortcuts:** `?` help, `g d` home, `n` new, `e` edit, Alt+← back. Single keys never fire while typing or under a dialog.
@@ -144,7 +161,7 @@ It checks every slot, WCAG AA contrast for every token pair in both themes (at e
 - Widgets per field type (decimals keep what you typed; datetimes in your time zone; JSON as JSON; a searchable, paginated relation picker).
 - **What is sent matches the API's types**, decided in one place (`buildPayload` / `toApiValue` in `@strutvane/ui/core`): a relation select's `"12"` goes out as `12`, booleans as `true`/`false`, dates as `YYYY-MM-DD`, datetimes as UTC instants, JSON as parsed JSON, decimals as you typed them. On **create**, empty fields are left out so column defaults apply (never `null` for a NOT NULL column); on **edit**, only changed fields are sent, a cleared nullable field as `null`, and clearing a NOT NULL field says "required" before sending.
 - The create form starts from each field's **default** when the manifest carries one (JSON Schema `default` in `field.schema`, e.g. `{ "type": "boolean", "default": true }`).
-- Client validation from the manifest; server 422 issues land on the right field (`path`, then `field`, decision #118); every code is lowercase `snake_case`, as framework 0.2 sends them (#123).
+- Client validation from the manifest; server 422 issues land on the right field (`path`, then `field`, decision #118); every code is lowercase `snake_case`, as the framework sends them (#123).
 - The **unsaved-changes guard**: leaving a changed form (a link, Back, Escape, the browser's Back) asks first; reload and close use the browser's prompt.
 - One submission at a time; idempotency keys reused while the outcome is unknown.
 - A **401 keeps the draft** and opens "Sign in again" over the form.
@@ -175,7 +192,9 @@ Widgets resolve `Resource.field` → `field.widget` → field type → `default`
 
 ## Manifest fields the UI reads (RFC-0005, proposed)
 
-Optional on each resource: `maxPerPage` (1–100), `routeKey` (a unique slug/uuid field used in URLs), `ui.order` and `ui.badge` (sidebar). Absent or malformed values are ignored, so the UI works with any framework version. See [docs/rfcs/0005-manifest-ui-fields.md](docs/rfcs/0005-manifest-ui-fields.md).
+Optional on each resource: `maxPerPage` (1–100), `routeKey` (a unique slug/uuid field used in URLs), `ui.order` and `ui.badge` (sidebar), and `relations` (many-to-many relations, hub RFC-0011: entries of `kind: "manyToMany"` with the related resource, its title field and the pivot's path, keys, `maxPerPage` and `capabilities`; other kinds are ignored, a malformed entry is skipped with a warning). Absent or malformed values are ignored, so the UI works with any framework version.
+
+On the manifest itself (hub RFC-0016, framework 0.5): `screensVersion` (1), `screens` (admin screens of add-ons: `table-timeline` and `widget-grid`, type version 1; other types and versions are skipped with a warning) and `navigation` (plain sidebar links). An unknown `screensVersion` ignores both; any malformed entry is skipped with a warning. The types are declared in `@strutvane/ui/core` (`UiScreen`, `TableTimelineScreen`, `WidgetGridScreen`, `NavigationLink`): they describe what the UI keeps after validating the manifest. See [docs/rfcs/0005-manifest-ui-fields.md](docs/rfcs/0005-manifest-ui-fields.md).
 
 ## Development
 
@@ -198,6 +217,7 @@ Tests use Vitest: core tests in Node, React tests in jsdom with Testing Library,
 
 ## Documentation
 
+- [Strutvane docs](https://strutvane-docs.vercel.app/)
 - [docs/design-contract.md](docs/design-contract.md): building a design
 - [docs/migrating-from-v1.md](docs/migrating-from-v1.md): 0.1 → 0.2
 - Blueprint: [18 v2 §5.1 designs](https://github.com/vishwajit-vm/strutvane/blob/main/docs/18-v2-blueprint.md), [19 production readiness](https://github.com/vishwajit-vm/strutvane/blob/main/docs/19-production-readiness.md)

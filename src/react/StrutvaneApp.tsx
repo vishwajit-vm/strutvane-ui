@@ -22,6 +22,8 @@
  *   addressed by their route key (`/posts/hello-world`, decision #55), gated by capabilities;
  * - the command palette (Ctrl/Cmd+K), keyboard shortcuts (`?`), toasts with Undo;
  * - app routes (`routes`) that win over resource routes;
+ * - the admin screens of add-ons from the manifest (RFC-0016: `table-timeline`, `widget-grid`), at
+ *   their paths, in the sidebar and the command palette, and the manifest's navigation links;
  * - the account flows of `@strutvane/auth`: an impersonation banner with "Leave impersonation",
  *   the screen behind the mailed verification link (`/email/verify/:id/:hash`, confirmed by a
  *   POST), the password reset screens (`/forgot-password`, linked from sign-in, and the mailed
@@ -36,8 +38,8 @@
  *   current screen, so an unsaved form keeps its draft; signing in as someone else clears every
  *   cached record first;
  * - a manifest that cannot load shows an error instead of an empty app;
- * - unknown paths and hidden resources show the same "not found or no access" page (no
- *   enumeration);
+ * - unknown paths, hidden resources and screens whose endpoint answers 403/404 show the same "not
+ *   found or no access" page (no enumeration);
  * - a sign-out the server did not confirm (offline, 5xx) keeps the user signed in and says so, so a
  *   live session never hides behind a screen that claims it ended;
  * - leaving an impersonation SIGNS OUT (the server answers 204 and ends the session; no session of
@@ -69,11 +71,14 @@ import {
   groupSidebar,
   isCurrentPath,
   type SidebarEntry,
+  screenPaletteEntries,
   sidebarEntries,
 } from '../core/navigation.ts'
 import { isApiProblemError } from '../core/problems.ts'
 import { mergeRegistry } from '../core/registry.ts'
 import { recordKey } from '../core/resource-extensions.ts'
+import { createScreenClient, type ScreenClient } from '../core/screen-client.ts'
+import { screenAt, screensOf } from '../core/screens.ts'
 import {
   createSessionClient,
   type SessionActor,
@@ -99,6 +104,7 @@ import { ResourceDetail } from './ResourceDetail.tsx'
 import { ResourceForm } from './ResourceForm.tsx'
 import { ResourceList } from './ResourceList.tsx'
 import { Link, matchPath, type RouteDefinition, Router, useRouter } from './router.tsx'
+import { ScreenPage } from './ScreenPage.tsx'
 import { SignIn, SignInDialog } from './SignIn.tsx'
 import { StrutvaneProvider } from './StrutvaneProvider.tsx'
 import { SessionContext, type SessionContextValue } from './session-context.ts'
@@ -582,6 +588,20 @@ function SignedIn(props: SignedInProps): ReactElement {
       }),
     [endpoints, credentials, fetchFn, headers, xsrf],
   )
+  // Admin screens (RFC-0016): GET-only, and only to the origin the manifest came from.
+  const screenClient: ScreenClient = useMemo(
+    () =>
+      createScreenClient({
+        manifestUrl: endpoints.manifest,
+        credentials,
+        ...(fetchFn ? { fetch: fetchFn } : {}),
+        // The API's own headers (a bearer token) go only to the API's origin.
+        ...(headers && new URL(endpoints.manifest).origin === new URL(endpoints.api).origin
+          ? { headers }
+          : {}),
+      }),
+    [endpoints, credentials, fetchFn, headers],
+  )
   const manifest = useQuery({
     queryKey: ['strutvane', 'manifest', actor.id, actor.tenantId ?? ''],
     queryFn: ({ signal }) =>
@@ -714,7 +734,7 @@ function SignedIn(props: SignedInProps): ReactElement {
   const palette =
     paletteOpen && manifest.data ? (
       <CommandPalette
-        screens={entries}
+        screens={[...entries, ...screenPaletteEntries(manifest.data)]}
         actions={paletteActions(manifest.data, t, navigate, setTheme, () => setHelpOpen(true))}
         onNavigate={navigate}
         onClose={() => setPaletteOpen(false)}
@@ -730,7 +750,7 @@ function SignedIn(props: SignedInProps): ReactElement {
     content = noWorkspace ? (
       <p role="status">{t('ui.app.noWorkspace')}</p>
     ) : (
-      <Pages {...props} manifest={manifest.data} entries={entries} />
+      <Pages {...props} manifest={manifest.data} entries={entries} screenClient={screenClient} />
     )
   }
 
@@ -884,6 +904,7 @@ function Pages(
   props: SignedInProps & {
     readonly manifest: ResourceManifest
     readonly entries: readonly SidebarEntry[]
+    readonly screenClient: ScreenClient
   },
 ): ReactElement {
   const { pathname, search, navigate } = useRouter()
@@ -903,6 +924,20 @@ function Pages(
     </div>
   )
   const notFound = notice(<NotFound />, t('ui.app.notFound'))
+  // Admin screens come after app routes and the built-in pages, before resource pages (RFC-0016
+  // §3.7). Their data is cached per actor and tenant.
+  const screen = screenAt(props.manifest, pathname)
+  if (screen !== undefined)
+    return (
+      <ScreenPage
+        key={screen.id}
+        screen={screen}
+        screens={screensOf(props.manifest)}
+        client={props.screenClient}
+        scope={[props.actor.id, props.actor.tenantId ?? '']}
+        notFound={notFound}
+      />
+    )
   const match = matchResource(props.manifest.resources, segments)
   if (!match || match.rest.length > 2) return notFound
   const { resource } = match

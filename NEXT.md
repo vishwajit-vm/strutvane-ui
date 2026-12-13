@@ -1,3 +1,197 @@
+# feat/admin-screens: admin screens from the manifest (hub RFC-0016 step 2, accepted, decision #148)
+
+Worktree `packages/_work/ui-screens`, branch `feat/admin-screens`, built on `feat/belongs-to-many-links`
+(4d85e2d, RFC-0011). Release-prepared on 2026-12-13 as **0.5.0** for the framework 0.5.0 train (PR to `main`,
+not merged): peer `^0.5.0`, dev `0.5.0`, lockfile from the registry.
+
+## How to verify
+```bash
+npm ci && npm.cmd run ci                      # 3x in a row
+npx vitest run test/core/screens.test.ts test/core/screen-data.test.ts test/core/screen-client.test.ts
+npx vitest run test/screens-timeline.test.tsx test/screens-grid.test.tsx test/screens-polling.test.tsx
+```
+
+## Next
+- Coordinator: verify the 0.5.0 PR (gate 3x), merge, and the lead approves the staged release.
+- Later (separate change): replace the ui-declared pivot and screen types with the framework 0.5 contract types.
+- End-to-end against framework `release/0.5.0` + inspector/dashboards with screens (RFC §9 steps 3–4), in a real
+  browser under the page CSP (deviation 7/9 below).
+- Design packages: styles for the new hooks (deviation 8).
+
+## 2026-12-13 (account A, agent session): release 0.5.0
+- Merged `origin/main` (already contained). Peer `^0.5.0`, dev `0.5.0`, `npm install` from the registry (0 `file:`
+  entries); `test/packaging.test.ts` pins `^0.5.0`; CLAUDE.md and the two type-module comments updated. Changeset
+  `framework-0-5.md` (minor); the other two changesets reworded (no "0.4" fallback, since 0.4 can't be installed now).
+- Gate: run 2 of the first 3x failed 2 tests (`Unable to find role="option"`) while the machine sat at 100% CPU:
+  `waitFor`'s 1 s default budget. Whole-class fix: `test/setup-async-timeout.ts` (setupFiles) sets
+  `asyncUtilTimeout` to 5 s, proven by `test/setup-async-timeout.test.ts`. Then 3x green: 989 passed each.
+- `changeset version` → 0.5.0; lockfile root lines 3/9 bumped; CHANGELOG puts the framework line first.
+
+## 2026-12-13 (account A, agent session)
+- **Contract types declared in ui** (`src/core/screens.ts`), mirroring framework `release/0.5.0`
+  `src/contracts/manifest.ts` (served shape, plain-text labels): `UiScreen` = `TableTimelineScreen | WidgetGridScreen`,
+  `ScreenNav`, `ScreenColumn`, `ScreenField`, `ScreenFilter`, `ScreenTab`, `ScreenLink`, `NavigationLink`, `UiManifest`.
+- **Parser** `parseManifestScreens` (called by `parseManifest`): deny by default; absent → nothing; unknown
+  `screensVersion` → both members ignored (1 warning); malformed entry / unknown type or `typeVersion` / repeated id
+  or path (case-insensitive) → dropped with a warning; never refuses the manifest. Same patterns and caps as the
+  framework (ids, params, data keys without `__proto__`/`constructor`/`prototype`, icons, periods, page size ≤ 100,
+  refresh ≥ 10 s / ≥ 30 s, unique params / tab ids / options, tab presets declared). Same-site paths
+  (`isSameSitePath`). Labels: `\p{Cc}\p{Cf}` stripped, whitespace collapsed, capped 80/200/40/80. Unknown members of
+  known types ignored (forward-compatible). Second pass: links to screens not kept (or to grids) dropped; undeclared
+  link filters dropped. Navigation links validated; repeats and links on a screen's path dropped. Max 200 entries.
+- **Wiring** (`navigation.ts`, `StrutvaneApp.tsx`): `sidebarEntries` adds `screenSidebarEntries` (screens with `nav`
+  as `screen:<id>`, links as `nav:<name>`, no `can()`); palette adds `screenPaletteEntries` (screens without nav);
+  routes: app routes → built-ins (sign-in, reset, verify) → screens (`screenAt`, exact path) → resources. Screen data
+  keyed `['strutvane','screen', actorId, tenantId, screenId, …]` (cleared with the cache on sign-out/switch).
+- **Client** (`src/core/screen-client.ts`): `createScreenClient({ manifestUrl })`: GET only, resolved only against
+  the manifest's origin; endpoint re-checked (`isSameSitePath`, or a filled path of unreserved chars + `%XX`), the
+  resolved URL must keep origin and exact pathname; param names checked; read retries on network / 5xx except 503;
+  `ScreenProblemError` keeps `Retry-After` (capped 1 h) and marks UI-made problems `local` (never retried).
+  Readers: `readTimelinePage` (ListResult; rows without a usable key dropped and counted), `readDetailRow`,
+  `readGridLayout` (`display`, else derived from dashboards' `kind`; bad widgets dropped; max 50), `readWidgetValue`
+  (kind must fit display), `sharedPeriods`, `createLimiter`.
+- **L8** (`fillEndpoint`, `rowKeyText` in `screen-data.ts`): a placeholder value must be a string or finite number,
+  not empty, `.`, `..`, ≤ 200 chars, encodable (lone surrogate refused); encoded as ONE segment with
+  `encodeURIComponent` plus `!'()*` escaped. Fuzz test: a filled path always parses back to itself on the same origin.
+- **`table-timeline`** (`src/react/TableTimeline.tsx`): table with declared columns, Details button and row links;
+  "Load older" (cursor as sent; chain starts at the first load's cursor, polls never move it); tabs as links (active
+  tab derived from the filters, no extra param); filter form (enum applies at once, text on Apply, `maxLength`);
+  optional time range (`_range` in the URL, sends `fromParam`/`toParam` as ISO instants); detail panel (`<aside>`,
+  focus moves in, Escape/Close returns focus; fields with `showIf`; detail links); polling of the first page only
+  (≥ 10 s, paused while hidden, stopped after 429/503 until `Retry-After`), new rows merged on top and announced.
+  States: skeleton, `ui.screen.empty`, `ui.screen.emptyFiltered` + Clear filters, 401 → sign-in-again (query cache),
+  403/404 → the app's not-found page (byte-identical to an unknown path), 404 detail → `ui.screen.rowGone`,
+  400/422 → issues next to the filter (`path[0]`/`field`), else banner; 429/503/5xx/offline via `problemBannerText`
+  (5xx `detail` never shown) with Retry for 5xx/503/offline.
+- **`widget-grid`** (`src/react/WidgetGrid.tsx`, `charts.tsx`): layout → cards (`Card` slot, `data-sv-span`, inline
+  `gridColumn` via the style object); ≤ 4 widget requests at once; page period control from `sharedPeriods`
+  (`?period=`), own control on a widget with other periods or when nothing is shared; stat (value, change with arrow
+  AND words), line (polyline per run; nulls break the line), bar (rects from zero), table (`and more`); hidden data
+  table per chart; 404 → card removed + layout re-read once; 422 `period_not_allowed` → default period; shape
+  mismatch → `ui.screen.widgetError`; 4xx text / 5xx catalog per card; layout 403/404 → not found; no widgets →
+  `ui.screen.noWidgets`; all-null trend / empty table → `ui.screen.noData`; refresh ≥ 30 s while visible.
+- **Values** (`screen-values.tsx`, `screen-format.ts`): all text nodes; `code` `<pre>` + Copy (clipboard text);
+  `json` collapsible `<details>` tree (6 levels / 200 keys, "Show more"); `badge` tone by class; `datetime` local +
+  UTC title; numbers/durations in the locale; em dash for null.
+- **Catalog**: `ui.screen.*` (48 keys) in `src/core/messages.ts`.
+- **Plain design**: minimal styles for the new hooks (`src/design/plain/styles.ts`); hooks documented in
+  `docs/design-contract.md` §7. README "Admin screens of add-ons" + manifest fields; CLAUDE.md invariant; changeset
+  `.changeset/admin-screens.md` (minor).
+- **Tests**: `test/core/screens.test.ts` (parser table, ~65 malformed cases, attack strings, 3 fast-check properties,
+  1000/500/1000 runs), `test/core/screen-data.test.ts` (L8 table + 2000-run fuzz, filters/tabs/params/links fuzz),
+  `test/core/screen-client.test.ts` (origin, refusals, 500-run fuzz, retries, Retry-After, readers, limiter),
+  `test/core/screen-format.test.ts`, `test/screen-values.test.tsx`, `test/screens-timeline.test.tsx` (wiring,
+  paging, tabs/filters in URL, detail, links, L8, all error states, 403/404 parity, injection, tenant switch, time
+  range, axe), `test/screens-polling.test.tsx` (fake timers: 10 s, hidden, 429, grid 60 s),
+  `test/screens-grid.test.tsx` (cards, period control, concurrency ≤ 4, 404/422/shape/5xx per card, empty states,
+  injection, axe), `test/types.test-d.ts` (narrowing, readonly, GET-only client).
+
+- **Independent security review** (security-reviewer agent on 21f0535..eb38169): no critical/high. All its
+  medium and low items are fixed with tests in the next commit:
+  - back-off after 429/503 has a floor (10 s timeline / 30 s grid, whatever `Retry-After` says, including `0` and
+    past dates), doubles per back-off in a row (max 5 min), stops after 5 (Retry button stays), and waits while
+    the page is hidden (`backOffWait`, `useBackOffRetry`);
+  - every screen query sets `retry: false` / `refetchOnWindowFocus: false` itself (`SCREEN_QUERY_OPTIONS`), so the
+    exported components behave the same under an app's own `QueryClient`;
+  - the timeline keeps at most `MAX_TIMELINE_ROWS` (1,000) rows (then "Load older" stops and says why); a poll that
+    shares no row with the screen while the server has more is not merged: "Show the latest" restarts from it; a
+    list page never holds more rows than `limit`;
+  - screen requests use `redirect: 'error'`; bodies over 5 MB are refused;
+  - row keys must be unreserved URL characters `[A-Za-z0-9._~-]` (else the row is left out), on top of L8;
+  - control and format characters in DATA values (bidi, zero-width, C0/C1, ESC) are shown visibly
+    (`visibleControls`: `␛`, `<U+202E>`), also in json keys and in what Copy puts on the clipboard;
+  - labels and cell text are cut before any regex or spread (huge inputs cost nothing); cell `title` ≤ 2,000;
+  - `<StrutvaneApp>` sends its `headers` (a bearer token) to screen endpoints only when the manifest is on the
+    API's origin.
+
+- **Gate** (`npm.cmd run ci` after `npm ci`, logs `packages/_work/_test-logs/ui-screens-1213-gate{1,2,3}.log`,
+  *agent-reported* until the coordinator re-runs it): at 078b2eb (the changeset text edit after it touches no code),
+  3 runs in a row green, 02:35 / 02:37 / 02:39 IST: each exit 0, **52 files, 988 passed**, type tests no errors,
+  coverage 97.12 / 92.75 / 97.12 / 98.49 (run 3: branches 92.73), tsdown build OK. Baseline before this branch:
+  43 files, 736 passed.
+
+### Deviations / decisions taken here (for the coordinator)
+1. Unknown screen types are **dropped with a warning** (RFC §3.7), not silently.
+2. Rows whose `rowKey` is unusable (empty, `.`, `..`, > 200 chars, or anything but `[A-Za-z0-9._~-]`) are **left
+   out of the list** (counted), not a page error, so one bad row never blanks the screen. Stricter than L8 asks:
+   slugs with spaces or non-ASCII as row keys are not supported by screens (inspector ids are UUIDs).
+3. The active tab is **derived from the filters** (no tab param in the URL); the time range uses `_range`
+   (cannot collide with a declared param, which must start with a letter). `fromParam`/`toParam` are sent as ISO
+   8601 instants `[now - preset, now]` (RFC does not say the format; months = 30 d, years = 365 d).
+4. Widget value formats: `currency` = 2 decimals, no symbol (no currency code in the contract); `percent` = the
+   value as a ratio (`0.25` → 25 %). Needs confirming with dashboards.
+5. Sidebar order follows `groupSidebar` (group by lowest order, then order, then label), like resources; within a
+   group with equal `order` ui sorts by label, the server by id.
+6. A 503 is not retried by the client (it asks to come back later): Retry button + automatic retry after
+   `Retry-After` (30 s when absent). 429 likewise.
+7. CSP: charts colour through React's style object (CSSOM) and widgets set `grid-column` the same way; no `style`
+   attribute is authored in markup, no inline `<style>`. Not yet confirmed in a real browser under the framework's
+   page CSP (RFC §6.1 "to be confirmed"): needs the e2e run.
+9. Not done: an e2e run in a real browser under the framework's page CSP (RFC §6.1); cache tests for sign-out
+   then sign-in as another person, and for impersonation, on a screen page (the keys start with actor and tenant
+   and the shell clears the cache on both; a workspace switch is tested).
+8. Designs (crisp, vivid) need styles for the new hooks (`widget-grid` 12-column grid, `chart-svg` height,
+   `screen-layout` side panel); plain has minimal ones.
+
+---
+
+# feat/belongs-to-many-links: many-to-many links in the admin (H-02, hub RFC-0011 accepted 2026-12-12)
+
+Local branch `feat/belongs-to-many` (from ui `origin/main` 0.4.0, d4d4d88), pushed as
+`feat/belongs-to-many-links`. No PR, no merge, no `changeset version`. Framework issue #29.
+
+## 2026-12-12 (account A, agent session)
+- **Core (`src/core/many-to-many.ts`):** UI-side types mirroring RFC-0011 §1 (`ManyToManyRelation`,
+  `ManyToManyPivot`, `ManyToManyCapabilities`; declared here because the `^0.4.0` peer's contracts
+  don't have them). `parseManyToManyRelations` (absent → none; not an array / malformed entry →
+  dropped with a warning, never a refused manifest; unknown kind → ignored silently; names, keys
+  and title field plain identifiers, pivot path a safe path, `maxPerPage` 1–100, three boolean
+  capabilities, two different keys, duplicate names dropped). `parseManifest` stores the result as
+  `manyToMany` on the descriptor (the raw `relations` member never reaches a component).
+  `linkSections` (deny by default: `list` capability + target in this actor's manifest; unknown
+  title field → `id`), `linkKeyValue` (each key in the JSON type of the linked resource's `id`
+  field; never a changed number past 2^53), `linkProblemKey` (RFC-0011 §3a codes → `ui.links.*`:
+  422 `unique`/`unique_combination` and 409 `conflict` → already linked; 422 `not_found` issue →
+  record gone/hidden; 403; 404). `isUnknownOutcome` moved to `problems.ts` (shared with the form's
+  `keepIdempotencyKey`).
+- **React (`src/react/ManyToManyLinks.tsx`):** `RecordLinks` (all sections of a record) and
+  `ManyToManyLinks` (one relation). Shown on `ResourceDetail` and under the `ResourceForm` edit
+  form (outside the `<form>`, never on create). Lists links from `GET /api/<pivot>?filter[fk][eq]=id`
+  page by page (`≤ pivot.maxPerPage`, "Show more", count from `meta.page.total`), titles through
+  the target's list API (batched `filter[id][in]`, shared cache with relation labels,
+  `useRecordLookup`), "hidden record" for ids the target doesn't return, a link to the record when
+  the target allows `view`. Add (attach + target `list`): searchable picker over the target's list
+  API (`useTargetOptions`, now shared with the belongsTo picker, pages ≤ both caps), already-linked
+  excluded, `POST /api/<pivot>` with typed keys. Remove (detach): confirmation (Cancel focused),
+  `DELETE /api/<pivot>/<row id>`. One write at a time, idempotency key kept only while the outcome
+  is unknown, errors in the section by code, list reloaded after every write, 401 → sign in again.
+  All server text rendered as React text. Catalog keys `ui.links.*` (`src/core/messages.ts`).
+- **Tests:** `test/core/many-to-many.test.ts` (parser table + 1,000-run fuzz, parseManifest
+  integration + 500-run fuzz, linkSections, linkKeyValue, linkProblemKey, isUnknownOutcome);
+  `test/many-to-many-links.test.tsx` (list/count/links/hidden/show more/page caps/empty/failed
+  list; deny by default: no `relations`, no `list`, target missing, malformed, list-only, target
+  without `list`/`view`; add with typed body, duplicate 422 + reload, 403/422 not_found/409,
+  idempotency on retry, search; remove with confirm, cancel, 404/403; HTML as text; edit vs create
+  screen; axe; wire test with the real HTTP client: exact URLs, bodies, headers, no `include=`);
+  `test/types.test-d.ts` (readonly, kind, required pivot, component props).
+- **Changeset:** `.changeset/many-to-many-links.md` (minor). README "What you get" and "Manifest
+  fields" updated.
+- **Gate** (`npm ci` + `npm.cmd run ci`, logs `packages/_work/_test-logs/ui-h02-1212-gate*.log`):
+  runs 4, 5, 6 in a row green, each 43 files / 736 tests, coverage 97.16 / 93.19 / 96.89 / 98.55.
+  Runs 2 and 3 before them failed on machine load only (CPU 100% with another agent's framework
+  gate: vitest "Timeout waiting for worker to respond" on 10 files; then one `findByRole` timeout in
+  the unchanged `ResourceForm.test.tsx`, green alone and in runs 4–6). Run 1 was green too.
+- **Against framework 0.4.2 from npm** (`npm install --no-save @strutvane/framework@0.4.2`, then
+  `npm ci` to restore): tsc clean, 43 files / 736 tests green, build OK. The committed dev pin stays
+  `0.4.0` because `test/packaging.test.ts` requires the dev copy to equal the peer floor (`^0.4.0`).
+- **Not done / next:**
+  - End-to-end against a real framework that sends `relations` (needs framework
+    `feat/manifest-belongs-to-many` released, 0.5.0): then raise the peer per RFC-0011
+    Compatibility (the RFC says the first 0.4.N; with the coordinator's 0.5.0 plan it becomes a
+    0.5 floor, which `test/packaging.test.ts` will need to follow).
+  - Hub RFC-0011 Compatibility text still says "patch in the 0.4 line"; needs an amendment.
+  - Design packages (crisp, vivid) may want to style `data-sv-part="links"` / `link` / `link-picker`.
+
 # feat/framework-0.4: @strutvane/ui for the 0.4 core train (2026-12-06)
 
 - Peer `@strutvane/framework` `^0.4.0`, dev dependency `0.4.0`; new `test/packaging.test.ts` keeps

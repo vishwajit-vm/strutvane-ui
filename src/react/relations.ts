@@ -67,14 +67,30 @@ const EMPTY: readonly RelationOption[] = []
 
 /** Searchable, paginated options for a relation field's target resource. */
 export function useRelationOptions(field: FieldDescriptor, search: string): RelationOptionsResult {
+  return useTargetOptions(useResource(field.relation?.target), search)
+}
+
+/**
+ * Searchable, paginated records of `target` from its own list API, as picker options: the
+ * belongsTo picker and the many-to-many "add a link" picker (RFC-0011 §3) share it. Pages never
+ * exceed the target's `maxPerPage`, nor `pageCap` when given (a pivot's `maxPerPage`).
+ *
+ * @example
+ * const options = useTargetOptions(tagResource, 'sal', relation.pivot.maxPerPage)
+ */
+export function useTargetOptions(
+  target: ResourceDescriptor | undefined,
+  search: string,
+  pageCap?: number,
+): RelationOptionsResult {
   const { api } = useStrutvane()
-  const target = useResource(field.relation?.target)
   const searchable = target?.fields.some((f) => f.searchable) === true
   const text = searchable ? search.trim() : ''
   const titleField = target?.fields.find((f) => f.name === target.titleField)
+  const targetMax = target ? maxPerPage(target) : undefined
   const pageSize = clampPageSize(
     LIST_QUERY_LIMITS.maxPageSize,
-    target ? maxPerPage(target) : undefined,
+    pageCap === undefined ? targetMax : Math.min(pageCap, targetMax ?? pageCap),
   )
   const query = useInfiniteQuery({
     queryKey: ['strutvane', 'relation-options', target?.path, text, pageSize],
@@ -137,6 +153,39 @@ function batcherFor(api: ResourceApi, resource: ResourceDescriptor): RecordBatch
     perApi.set(resource.path, batcher)
   }
   return batcher
+}
+
+/** What {@link useRecordLookup} knows about one record. */
+export interface RecordLookup {
+  /** The record; `null` when the server didn't return it (deleted, or hidden from this actor). */
+  readonly record: ApiRecord | null | undefined
+  readonly isLoading: boolean
+  readonly isError: boolean
+}
+
+/**
+ * One record of `target` by id, through the same per-resource batcher (and cache) as relation
+ * labels: `filter[id][in]=…` when the target allows it. A record the target's API doesn't return
+ * is `null`, never looked up another way (RFC-0011 §3: shown as "hidden record").
+ *
+ * @example
+ * const { record } = useRecordLookup(tagResource, '7')
+ */
+export function useRecordLookup(
+  target: ResourceDescriptor | undefined,
+  id: string | undefined,
+): RecordLookup {
+  const { api } = useStrutvane()
+  const query = useQuery({
+    queryKey: ['strutvane', 'relation-label', target?.path, id],
+    enabled: target !== undefined && id !== undefined,
+    staleTime: 60_000,
+    queryFn: async () => {
+      if (!target || id === undefined) return null
+      return (await batcherFor(api, target).load(id)) ?? null
+    },
+  })
+  return { record: query.data, isLoading: query.isLoading, isError: query.isError }
 }
 
 /**

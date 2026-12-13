@@ -177,6 +177,13 @@ Besides your slots' own classes, style these hooks the behaviour renders:
 | `forgot-password-link` | the "Forgot your password?" paragraph under the sign-in form |
 | `impersonation` | the "using the app as …" banner (an `Alert` with tone `warning` holding a `Button`) |
 | `palette-list`, `palette-group`, `palette-hint`, `shortcuts` | the command palette (`[role="option"][aria-selected="true"]` is the highlight) and the shortcuts list |
+| `screen` (with `data-sv-screen-type="table-timeline"` or `"widget-grid"`), `screen-description`, `screen-body`, `screen-status`, `screen-refresh`, `screen-layout`, `screen-more` | admin screens of add-ons (RFC-0016); `screen-layout` holds the table and, when open, the details panel side by side (stack them, or make the panel a drawer, on narrow screens) |
+| `screen-tabs`, `screen-tab` (`[aria-current="page"]` is the active tab), `screen-filters` | timeline tabs (links) and the filter form (`Field`/`Input`/`Select` skins) |
+| `screen-detail`, `screen-fields` (a `<dl>`), `screen-field`, `screen-links`, `screen-link` | the timeline's details panel (an `<aside>`) and drill-down links |
+| `screen-text`, `screen-mono`, `screen-time`, `screen-value-empty`, `screen-code` (a `<pre>` and a Copy button), `screen-json`, `screen-json-list`, `screen-json-key` | screen values (all text; `json` is nested `<details>`) |
+| `screen-period`, `widget-grid`, `widget` (a `Card`, with `data-sv-widget="stat\|line\|bar\|table"`, `data-sv-span="1…12"` and an inline `grid-column: span N`), `widget-description`, `widget-period`, `widget-stat`, `widget-value`, `widget-change` (`data-sv-trend="up\|down\|flat"`), `widget-empty`, `widget-more` | dashboard grids: make `widget-grid` a 12-column grid |
+| `chart` (a `<figure>`, `data-sv-chart="line\|bar"`), `chart-svg` | charts: ui draws the SVG geometry and colours it with `--sv-chart-1`; give `chart-svg` a height (for example `height: 8rem; width: 100%`) |
+| `visually-hidden` | text for screen readers only (chart data tables); hide it visually, keep it in the accessibility tree |
 | `menu-button`, `menu-anchor`, `toasts`, `home`, `loading` | the rest |
 | `[data-sv-density="compact"]` | a compact table (sizes recompute themselves) |
 | `mark`, `kbd`, `main` | highlights, key hints, the main area |

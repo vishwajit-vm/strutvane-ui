@@ -1,5 +1,45 @@
 # @strutvane/ui
 
+## 0.5.0
+
+### Minor Changes
+
+- For `@strutvane/framework` 0.5 (the 0.5 core train).
+  
+  - The `@strutvane/framework` peer dependency is now `^0.5.0`. A 0.x minor is a new release line, so ui 0.5 goes with framework 0.5, and ui 0.4 stays with framework 0.4. Framework 0.5 is the release that sends many-to-many relations and add-on screens in the manifest.
+  
+  **Upgrading:** move `@strutvane/framework`, `@strutvane/ui`, your design (`@strutvane/design-crisp` or `@strutvane/design-vivid`) and `@strutvane/auth` to `^0.5.0` together (each as soon as its 0.5 is out), then run `npm install`.
+- eb38169: Add-ons can now have admin pages without shipping any UI code: the admin draws them from the manifest (hub RFC-0016). The inspector and dashboards are the first to use this.
+  
+  When the framework's manifest lists admin screens (the optional `screens` and `navigation` members, sent from framework 0.5), the admin adds each one to the sidebar (under its group), to the command palette and to the home page, and opens it at its own address, such as `/inspector` or `/dashboards/sales`. Two kinds of page are drawn, in the look of your design:
+  
+  - **Timeline** (`table-timeline`, the inspector): a newest-first table with "Load older", tabs, filters and an optional time range. Filters and tabs live in the page address, so a filtered view can be bookmarked and shared, and Back works. A row opens a details panel beside the table; "Same request"-style links open related entries. When the page asks to refresh, it updates every 10 seconds or more, only while the page is visible, and new entries appear on top.
+  - **Dashboard** (`widget-grid`): number, line chart, bar chart and table cards. One period control for the page (the periods all cards share), kept in the address (`?period=30d`); a card with other periods has its own. Cards load on their own (at most 4 at a time), so one slow or forbidden card never blanks the page. Charts are drawn by the admin with your design's chart colours, and every chart also has its data as a table for screen readers.
+  
+  Safe by default:
+  
+  - Only what the server lists for you is shown: a page you may not open is "not found or no access", exactly like an unknown address. The server still checks every request.
+  - Every label and every value (including recorded requests, SQL and error messages) is shown as text, never as HTML. Invisible direction-changing characters are removed from labels.
+  - Pages read only from your own site: an address in the manifest that points elsewhere is refused, and so is a screen with a malformed entry. A broken entry is skipped with a warning; it never breaks the rest of the admin.
+  - Only plain entry ids (letters, digits, `.`, `_`, `~`, `-`; never `.` or `..` alone) are ever put into an address.
+  - Recorded data can't hide or reorder text: invisible and control characters in values are shown as visible marks, also in what Copy copies.
+  - Pages back off when the server is busy: never faster than they refresh, longer each time, and they wait while the page is hidden. A live timeline keeps at most 1,000 entries and tells you when new entries arrived faster than it could show them.
+  - Clear messages for every problem: nothing here yet, nothing matches these filters (with "Clear filters"), an entry that no longer exists, too many requests (asked again after the server's wait), temporarily unavailable (with Retry), and the server's own explanation for a refused filter, next to that filter.
+  
+  When no add-on lists any screens, the admin looks exactly as before.
+  
+  New exports: `ScreenPage`, `TableTimeline`, `WidgetGrid`, `ScreenValue`, `TrendChart` (`@strutvane/ui/react`), and from the core `parseManifestScreens`, `screensOf`, `navigationOf`, `screenAt`, `createScreenClient`, `fillEndpoint` and the screen types (`UiScreen`, `TableTimelineScreen`, `WidgetGridScreen`, `NavigationLink`). New catalog keys `ui.screen.*`.
+- 4d85e2d: A record's many-to-many links can now be seen and changed in the admin, for example a product's tags (hub RFC-0011, acceptance H-02).
+  
+  When the framework's manifest describes a many-to-many relation (the optional `relations` member, sent from framework 0.5), the record's detail and edit screens show a section for it:
+  
+  - **The linked records**, by the related resource's title field, read page by page from the pivot table's own API ("Show more", never more than the server's `maxPerPage` per page), with a count when the server gives one. A linked record opens its own page when you may view it. A record you may not see is shown as "hidden record", never dropped.
+  - **Add a link**: search the related records, pick one and add it. **Remove a link**: after a confirmation; the related record itself is not deleted. Links save at once, apart from the form's Save button, and the section says so.
+  - Only what the manifest allows is shown: no section when you may not list the links, no Add or Remove without the matching permission. The server still decides every request; its refusals show as clear messages (already linked, no permission, the record is gone), and the list then reloads.
+  - A resource with no many-to-many relations looks exactly as before. A malformed relation in the manifest is skipped with a warning instead of breaking the admin.
+  
+  New exports: `RecordLinks` and `ManyToManyLinks` (`@strutvane/ui/react`), `useTargetOptions` and `useRecordLookup` (shared with the relation picker), and from the core `parseManyToManyRelations`, `manyToManyRelationsOf`, `linkSections`, `linkKeyValue`, `linkProblemKey`, `isUnknownOutcome` and the `ManyToManyRelation` types. New catalog keys `ui.links.*`.
+
 ## 0.4.0
 
 ### Minor Changes

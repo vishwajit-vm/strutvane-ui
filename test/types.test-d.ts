@@ -94,3 +94,84 @@ describe('react', () => {
     void wrong
   })
 })
+
+describe('many-to-many relations (RFC-0011)', () => {
+  test('a relation is readonly, has one known kind, and needs its pivot', async () => {
+    const { linkKeyValue, manyToManyRelationsOf } = await import('../src/core/index.ts')
+    type Relation = import('../src/core/index.ts').ManyToManyRelation
+    expectTypeOf<Relation['kind']>().toEqualTypeOf<'manyToMany'>()
+    expectTypeOf<Relation['pivot']['capabilities']>().toEqualTypeOf<{
+      readonly list: boolean
+      readonly attach: boolean
+      readonly detach: boolean
+    }>()
+    expectTypeOf(manyToManyRelationsOf).returns.toEqualTypeOf<readonly Relation[]>()
+    expectTypeOf(linkKeyValue).returns.toEqualTypeOf<string | number>()
+    const relation = {} as Relation
+    // @ts-expect-error: readonly
+    relation.name = 'x'
+    // @ts-expect-error: readonly
+    relation.pivot.capabilities.attach = true
+    // @ts-expect-error: only manyToMany is a kind the UI renders
+    const other: Relation = { ...relation, kind: 'hasMany' }
+    // @ts-expect-error: the pivot is required
+    const noPivot: Relation = {
+      name: 'tags',
+      kind: 'manyToMany',
+      label: 'Tags',
+      target: 'Tag',
+      titleField: 'name',
+    }
+    void other
+    void noPivot
+  })
+
+  test('the link section takes a record and a resource', async () => {
+    const { ManyToManyLinks, RecordLinks } = await import('../src/react/index.ts')
+    expectTypeOf(RecordLinks).parameter(0).toHaveProperty('record').toEqualTypeOf<ApiRecord>()
+    expectTypeOf(ManyToManyLinks).parameter(0).toHaveProperty('relation')
+  })
+})
+
+describe('admin screens (RFC-0016)', () => {
+  test('a UiScreen narrows by type; members are readonly; the manifest keeps them typed', async () => {
+    const core = await import('../src/core/index.ts')
+    type Screen = import('../src/core/index.ts').UiScreen
+    const screen = {} as Screen
+    if (screen.type === 'table-timeline') {
+      expectTypeOf(screen.list.pageSize.max).toEqualTypeOf<number>()
+      expectTypeOf(screen.typeVersion).toEqualTypeOf<1>()
+      // @ts-expect-error: a timeline has no layout
+      void screen.layout
+      // @ts-expect-error: readonly
+      screen.rowKey = 'x'
+    } else {
+      expectTypeOf(screen.layout.endpoint).toEqualTypeOf<string>()
+      // @ts-expect-error: readonly
+      screen.layout.endpoint = '//evil.example'
+    }
+    // @ts-expect-error: only the two known types are UiScreens
+    const kanban: Screen = { id: 'k', type: 'kanban', typeVersion: 1, path: '/k', title: 'K' }
+    void kanban
+    expectTypeOf(core.screensOf).returns.toEqualTypeOf<readonly Screen[]>()
+    expectTypeOf(core.fillEndpoint).returns.toEqualTypeOf<string | undefined>()
+    expectTypeOf(core.readWidgetValue)
+      .parameter(1)
+      .toEqualTypeOf<'stat' | 'line' | 'bar' | 'table'>()
+  })
+
+  test('the screen client is GET-only', async () => {
+    type Client = import('../src/core/index.ts').ScreenClient
+    const client = {} as Client
+    expectTypeOf(client.get).returns.toEqualTypeOf<Promise<unknown>>()
+    // @ts-expect-error: no writes on screens (RFC-0016 §6.2)
+    void client.post
+    // @ts-expect-error: params are strings only
+    void client.get('/api/x', { limit: 50 })
+  })
+
+  test('ScreenPage takes a screen, a client and a scope', async () => {
+    const { ScreenPage } = await import('../src/react/index.ts')
+    expectTypeOf(ScreenPage).parameter(0).toHaveProperty('scope').toEqualTypeOf<readonly string[]>()
+  })
+})

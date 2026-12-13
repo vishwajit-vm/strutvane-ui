@@ -9,6 +9,9 @@
  *   the framework's manifest describes foreign keys but no hasMany fields) gets a related list
  *   under the record (`filter[<fk>][eq]=<id>`), when its foreign key is filterable with `eq` and
  *   the actor may list it; permission-aware like every list.
+ * - Many-to-many links (RFC-0011, `ManyToManyLinks.tsx`): a section per relation the manifest
+ *   describes for this actor, listing the linked records and, when allowed, adding and removing
+ *   links through the pivot's own API. Nothing when the manifest describes none.
  * - belongsTo values link to the related record's page when the actor may view that resource.
  * - Edit and Delete appear only when the manifest allows them; the API still enforces every rule.
  *   Delete runs the shared flow (confirm, type-to-confirm when permanent, Undo when soft).
@@ -32,6 +35,7 @@ import { COLLECTION_RELATION_TYPES } from '../core/validation.ts'
 import { CellFallback } from './cells.tsx'
 import { useStrutvane } from './context.ts'
 import { useIllustrations, useSkins } from './design-hooks.ts'
+import { RecordLinks } from './ManyToManyLinks.tsx'
 import { type Crumb, PageHeading } from './PageHeading.tsx'
 import { RenderBoundary } from './RenderBoundary.tsx'
 import { ResourceList } from './ResourceList.tsx'
@@ -227,6 +231,8 @@ export function ResourceDetail(props: ResourceDetailProps): ReactElement {
           })}
         </dl>
       </Card>
+      {/* Many-to-many links (RFC-0011): only what the manifest describes for this actor. */}
+      <RecordLinks resource={resource} record={data} />
       {related.map(({ key, label, child, foreignKey }) => {
         return (
           // Not a landmark itself: the embedded list is the "Posts" region (landmark names must be unique).
