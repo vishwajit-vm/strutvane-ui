@@ -18,8 +18,10 @@
  *   validated like resource paths and field names.
  *
  * The types mirror the framework's contract (`ResourceRelationDescriptor`, `PivotDescriptor`,
- * `PivotCapabilities` from `@strutvane/framework/contracts`, RFC-0011 §1). They are declared here
- * because this package still peers on framework `^0.4.0`, whose contracts don't have them yet.
+ * `PivotCapabilities` from `@strutvane/framework/contracts`, RFC-0011 §1). They were declared here
+ * while this package peered on framework `^0.4.0`, whose contracts didn't have them; framework 0.5
+ * exports them, and these local copies describe the shape this module hands on after validating an
+ * untrusted manifest, so they stay until a separate change switches to the framework's types.
  *
  * @module
  */

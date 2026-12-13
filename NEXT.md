@@ -1,8 +1,8 @@
 # feat/admin-screens: admin screens from the manifest (hub RFC-0016 step 2, accepted, decision #148)
 
 Worktree `packages/_work/ui-screens`, branch `feat/admin-screens`, built on `feat/belongs-to-many-links`
-(4d85e2d, RFC-0011). No PR, no merge, no `changeset version`. Peer stays `^0.4.0` (a framework that sends no
-`screens` works as before); the coordinator moves the peer to 0.5 at the release.
+(4d85e2d, RFC-0011). Release-prepared on 2026-12-13 as **0.5.0** for the framework 0.5.0 train (PR to `main`,
+not merged): peer `^0.5.0`, dev `0.5.0`, lockfile from the registry.
 
 ## How to verify
 ```bash
@@ -12,11 +12,20 @@ npx vitest run test/screens-timeline.test.tsx test/screens-grid.test.tsx test/sc
 ```
 
 ## Next
-- Coordinator: re-run the gate 3x; at the framework 0.5.0 release move the peer to `^0.5.0` (and the dev pin,
-  `test/packaging.test.ts`), then consider replacing the ui-declared screen types with the framework's contract types.
+- Coordinator: verify the 0.5.0 PR (gate 3x), merge, and the lead approves the staged release.
+- Later (separate change): replace the ui-declared pivot and screen types with the framework 0.5 contract types.
 - End-to-end against framework `release/0.5.0` + inspector/dashboards with screens (RFC §9 steps 3–4), in a real
   browser under the page CSP (deviation 7/9 below).
 - Design packages: styles for the new hooks (deviation 8).
+
+## 2026-12-13 (account A, agent session): release 0.5.0
+- Merged `origin/main` (already contained). Peer `^0.5.0`, dev `0.5.0`, `npm install` from the registry (0 `file:`
+  entries); `test/packaging.test.ts` pins `^0.5.0`; CLAUDE.md and the two type-module comments updated. Changeset
+  `framework-0-5.md` (minor); the other two changesets reworded (no "0.4" fallback, since 0.4 can't be installed now).
+- Gate: run 2 of the first 3x failed 2 tests (`Unable to find role="option"`) while the machine sat at 100% CPU:
+  `waitFor`'s 1 s default budget. Whole-class fix: `test/setup-async-timeout.ts` (setupFiles) sets
+  `asyncUtilTimeout` to 5 s, proven by `test/setup-async-timeout.test.ts`. Then 3x green: 989 passed each.
+- `changeset version` → 0.5.0; lockfile root lines 3/9 bumped; CHANGELOG puts the framework line first.
 
 ## 2026-12-13 (account A, agent session)
 - **Contract types declared in ui** (`src/core/screens.ts`), mirroring framework `release/0.5.0`

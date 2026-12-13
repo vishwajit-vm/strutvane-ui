@@ -31,8 +31,9 @@
  *
  * The types mirror the served shape of the framework's contract (`TableTimelineScreen`,
  * `WidgetGridScreen`, `NavigationLink` in `@strutvane/framework/contracts`, framework 0.5). They
- * are declared here because this package still peers on framework `^0.4.0`, whose contracts don't
- * have them yet (the same pattern as `many-to-many.ts`).
+ * were declared here while this package peered on framework `^0.4.0`; they describe the shape this
+ * module hands on after validating an untrusted manifest, and stay until a separate change switches
+ * to the framework's types (the same pattern as `many-to-many.ts`).
  *
  * @module
  */

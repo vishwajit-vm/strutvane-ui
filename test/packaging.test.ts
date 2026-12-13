@@ -2,7 +2,7 @@
  * The framework line this package is built for, read from package.json.
  *
  * Why a test: `@strutvane/framework` is a 0.x package, so every minor is a new line that may break
- * the API (0.4 changed how relations and includes work). The peer range must name exactly one
+ * the API (0.4 changed how relations and includes work; 0.5 added pivots and add-on screens). The peer range must name exactly one
  * line, and the dev copy the tests run against must be a published version on that line, or the
  * tests would pass against a framework apps can't install next to this package.
  */
@@ -22,9 +22,9 @@ const pkg = JSON.parse(
 ) as Manifest
 
 describe('packaging: the framework line', () => {
-  it('peer-depends on framework 0.4 (the 0.4 core train) and never bundles its own copy', () => {
+  it('peer-depends on framework 0.5 (the 0.5 core train) and never bundles its own copy', () => {
     expect(pkg.dependencies?.[FRAMEWORK]).toBeUndefined()
-    expect(pkg.peerDependencies?.[FRAMEWORK]).toBe('^0.4.0')
+    expect(pkg.peerDependencies?.[FRAMEWORK]).toBe('^0.5.0')
   })
 
   it('tests against the exact published framework version the peer range starts at', () => {
