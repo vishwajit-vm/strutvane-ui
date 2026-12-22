@@ -97,13 +97,68 @@ export class DesignError extends Error {
 }
 
 const NAME = /^[a-z][a-z0-9-]{0,39}$/
-/** Characters that could end a declaration or rule in the generated stylesheet. */
-const UNSAFE_CSS_VALUE = /[;{}<>\\]|\/\*/
+/**
+ * Characters and sequences refused anywhere in a token value:
+ * - `;` `{` `}` end a declaration or a rule; `<` `>` could close the `<style>` element;
+ * - `\` starts a CSS escape, which could spell any of the other refused characters;
+ * - `/*` and `*\/` open and close comments, which could hide the rest of the block;
+ * - `@` starts an at-rule such as `@import`;
+ * - `url(`, `src(`, `image(`, `image-set(`, `cross-fade(`, `element(` fetch or reference
+ *   resources, and `expression(` ran script in old browsers: no token needs them.
+ */
+const UNSAFE_CSS_VALUE =
+  /[;{}<>\\@]|\/\*|\*\/|(?:url|src|image|image-set|cross-fade|element|expression)\s*\(/i
 const LENGTH = /^(?:-?\d+(?:\.\d+)?(?:px|rem)|calc\(.+\)|var\(.+\))$/
+const CLOSER: Readonly<Record<string, string>> = { '(': ')', '[': ']', '{': '}' }
+const CLOSERS = new Set([')', ']', '}'])
 
-/** Whether a token value can't break out of its declaration. */
+/** C0 control characters (newlines and tabs too) and DEL: no token value needs them. */
+const isControl = (code: number): boolean => code < 0x20 || code === 0x7f
+
+/**
+ * Whether brackets nest and close and every quote is closed.
+ *
+ * Why: an open `(` or `[`, or an open string, makes the browser read on past the end of the
+ * declaration (in `--font-sans:Inter (;}` the `;` and `}` land inside the open parenthesis), so
+ * the rest of the rule, and the rules after it, would be swallowed. Two views must both balance:
+ * - the CSS view: quotes open strings, and brackets inside a string don't count;
+ * - the raw view: every bracket counts, quoted or not, so a reader that doesn't know CSS strings
+ *   (a regex, the conformance kit's declaration reader, a log viewer) can't be misled either.
+ *
+ * A newline would end a CSS string early; control characters are refused before this runs.
+ */
+function isBalanced(value: string): boolean {
+  const css: string[] = []
+  const raw: string[] = []
+  let quote: string | undefined
+  for (const ch of value) {
+    const closer = CLOSER[ch]
+    if (closer !== undefined) raw.push(closer)
+    else if (CLOSERS.has(ch) && raw.pop() !== ch) return false
+    if (quote !== undefined) {
+      if (ch === quote) quote = undefined
+    } else if (ch === '"' || ch === "'") quote = ch
+    else if (closer !== undefined) css.push(closer)
+    else if (CLOSERS.has(ch) && css.pop() !== ch) return false
+  }
+  return quote === undefined && css.length === 0 && raw.length === 0
+}
+
+/**
+ * Whether a token value stays inside its own declaration in the generated stylesheet: not empty,
+ * no `;` `{` `}` `<` `>` `\` `@`, no comment markers, no control characters, no resource or
+ * script functions (`url(`, `image-set(`, `expression(`, …), and brackets and quotes balanced.
+ * Used for every design token and every public override; a value that fails is never written.
+ *
+ * @example
+ * isSafeCssValue("'Acme Sans', system-ui, sans-serif") // true
+ * isSafeCssValue('Inter (')   // false: the open parenthesis would swallow the rest of the rule
+ * isSafeCssValue("'Inter")    // false: the open string would too
+ */
 export function isSafeCssValue(value: string): boolean {
-  return value.trim() !== '' && !UNSAFE_CSS_VALUE.test(value)
+  if (value.trim() === '' || UNSAFE_CSS_VALUE.test(value)) return false
+  for (let i = 0; i < value.length; i += 1) if (isControl(value.charCodeAt(i))) return false
+  return isBalanced(value)
 }
 
 /**
@@ -219,7 +274,9 @@ export function overrideProblems(overrides: PublicOverrides): string[] {
   if (brandHue !== undefined && !(Number.isFinite(brandHue) && brandHue >= 0 && brandHue <= 360))
     problems.push('brandHue must be a number from 0 to 360')
   if (fontSans !== undefined && (typeof fontSans !== 'string' || !isSafeCssValue(fontSans)))
-    problems.push('fontSans must be a font stack without ; { } < > \\ or comments')
+    problems.push(
+      'fontSans must be a font stack with balanced brackets and quotes, without ; { } < > @ \\, comments or url()',
+    )
   if (radius !== undefined && (typeof radius !== 'string' || !isLengthValue(radius)))
     problems.push('radius must be a px, rem, calc() or var() length')
   if (density !== undefined && !(Number.isFinite(density) && density >= 0.5 && density <= 2))

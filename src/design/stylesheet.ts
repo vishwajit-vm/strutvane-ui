@@ -17,7 +17,8 @@
  * - Size tokens are declared again on every `[data-sv-density]` element, because a custom
  *   property's `var()` is resolved where it is declared: a list switched to compact rows must
  *   recompute its heights itself.
- * - Every value was checked by `defineDesign` (no `;`, `{`, `}`, `<`), and the design name is a
+ * - Every value was checked by `defineDesign` or `safeOverrides` (`isSafeCssValue`: no `;`, `{`,
+ *   `}`, `<`, `@`, comments or `url(`, and brackets and quotes balanced), and the design name is a
  *   plain id, so nothing here can break out of a declaration or the `<style>` element.
  *
  * @module
