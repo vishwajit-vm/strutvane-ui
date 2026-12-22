@@ -240,10 +240,14 @@ describe('row cap and skipped entries', () => {
       ],
     })
     await start(server)
+    // Counting <tr> elements directly: `getAllByRole('row')` computes accessibility roles for
+    // every node and takes seconds per call at 1,000 rows in jsdom, which timed this test out
+    // on a loaded machine. The list renders plain table rows, so the count is the same.
+    const tableRows = () => document.querySelectorAll('tr').length
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     for (let loaded = 100; loaded < MAX_TIMELINE_ROWS; loaded += 100) {
       await user.click(screen.getByRole('button', { name: 'Load older' }))
-      await waitFor(() => expect(screen.getAllByRole('row')).toHaveLength(loaded + 101), {
+      await waitFor(() => expect(tableRows()).toBe(loaded + 101), {
         timeout: 5000,
       })
     }
@@ -256,7 +260,9 @@ describe('row cap and skipped entries', () => {
         ).toBeInTheDocument(),
       { timeout: 5000 },
     )
-    expect(screen.getAllByRole('row')).toHaveLength(MAX_TIMELINE_ROWS + 1)
+    expect(tableRows()).toBe(MAX_TIMELINE_ROWS + 1)
     expect(screen.queryByRole('button', { name: 'Load older' })).toBeNull()
-  }, 60_000)
+    // 180 s: ten loads that render up to 1,000 rows in jsdom take ~25 s alone and over 60 s
+    // while the rest of the suite runs in parallel workers on a loaded machine.
+  }, 180_000)
 })
