@@ -20,6 +20,15 @@ Patch changeset `strata-followups.md`; not versioned (the coordinator runs `chan
    `test/design/custom-properties.test.ts` covers the class + a fast-check property.
 9. `selected-content.ts`: `<button><selectedcontent>` first child of single-choice selects where supported.
 
+## Results (2026-12-27, agent-reported)
+- ui gate at 427ca89: 3x green in a row, 1,107 passed each, coverage 97.14 / 92.9 / 97.2 / 98.48. (One earlier
+  run died on "Timeout waiting for worker to respond", vitest workers not starting under machine load, with 0 test
+  failures; the count was restarted.)
+- Design gates with this `dist` swapped into `node_modules/@strutvane/ui`: Crisp `origin/main` 110/110, Vivid
+  `origin/main` 237/237 (temporary detached worktrees, removed afterwards), Strata (`_work/strata-polish`, branch
+  `strata-polish`) 250/250 with lint on its 72 tracked files (an untracked `test/zz-preview.test.tsx` there fails
+  the formatter and is not ours). Strata's `node_modules` restored with `npm ci`.
+
 ## How to verify
 ```bash
 npm ci && npm run ci        # 3x
