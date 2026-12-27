@@ -36,6 +36,7 @@ export {
   validateDesign,
 } from './define-design.ts'
 export {
+  type ActiveSkinSlots,
   type AlertProps,
   type AuthLayoutProps,
   type BadgeProps,
@@ -52,6 +53,8 @@ export {
   type IllustrationSlots,
   type InputProps,
   type NavLinkProps,
+  OPTIONAL_SKIN_SLOTS,
+  type OptionalSkinSlot,
   type PageHeaderProps,
   type PopoverProps,
   type SelectProps,
@@ -67,6 +70,7 @@ export {
   type TextareaProps,
   type ToastProps,
   type Tone,
+  type TooltipProps,
   type TopBarProps,
 } from './slots.ts'
 export {

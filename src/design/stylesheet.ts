@@ -8,6 +8,9 @@
  * [data-sv-design="crisp"] [data-sv-density="compact"] { --sv-density-step: 0.8 }
  * [data-sv-design="crisp"][data-sv-theme="light"] { color-scheme: light; --sv-bg: …; … }
  * [data-sv-design="crisp"][data-sv-theme="dark"] { color-scheme: dark; … }
+ * :where(:root[data-sv-theme="light"]) { color-scheme: light; background-color: <bg> }   (the page)
+ * :where(:root[data-sv-theme="dark"]) { color-scheme: dark; background-color: <bg> }
+ * :where([data-sv-design="crisp"] [data-sv-part="tooltip"]) { … }   (fallback parts, see fallback-styles.ts)
  * (font faces) (the design's stylesheet) (overrides from <DesignProvider overrides>)
  * ```
  *
@@ -25,6 +28,7 @@
  */
 import { resolveVars } from './color.ts'
 import { type Design, safeOverrides } from './define-design.ts'
+import { fallbackPartRules } from './fallback-styles.ts'
 import {
   COLOR_TOKENS,
   chartVar,
@@ -88,6 +92,22 @@ function themeDeclarations(design: Design, theme: ThemeName): string {
   ].join('')
 }
 
+/**
+ * The document's own theme rule: `color-scheme` and the `bg` token on `<html>` while it carries
+ * `data-sv-theme` (set before paint by `THEME_SCRIPT` and kept in step by `<DesignProvider>`).
+ *
+ * Why: the provider root is a `<div>`, but the page scrollbar, the overscroll ("rubber band") area
+ * and the canvas behind a short page belong to the document. Without this they stay light in dark
+ * mode. Zero specificity (`:where`), so an app's own `html { background }` still wins; a design
+ * can't write it itself, because every design rule is scoped under the provider root.
+ */
+function documentDeclarations(design: Design, theme: ThemeName): string {
+  return [
+    decl('color-scheme', theme),
+    decl('background-color', design.tokens[theme].color.bg),
+  ].join('')
+}
+
 /** The selector of the provider root for a design. */
 export function designSelector(design: Design): string {
   return `[data-sv-design="${design.name}"]`
@@ -97,6 +117,12 @@ export function designSelector(design: Design): string {
 export interface StylesheetOptions {
   /** Public override values for this app (invalid values are dropped). */
   readonly overrides?: PublicOverrides
+  /**
+   * Emit the document's theme rule (`color-scheme` and the `bg` token on `:root[data-sv-theme]`).
+   * Default `true`. Pass `false` when the admin is embedded in a page of the app's own, so the
+   * page's own background is never touched (`<DesignProvider documentTheme={false}>` does this).
+   */
+  readonly documentTheme?: boolean
 }
 
 /**
@@ -117,6 +143,13 @@ export function designStylesheet(design: Design, options: StylesheetOptions = {}
     `${root} [data-sv-density="compact"]{${decl('--sv-density-step', COMPACT_STEP)}}`,
     `${root}[data-sv-theme="light"]{${themeDeclarations(design, 'light')}}`,
     `${root}[data-sv-theme="dark"]{${themeDeclarations(design, 'dark')}}`,
+    ...(options.documentTheme === false
+      ? []
+      : [
+          `:where(:root[data-sv-theme="light"]){${documentDeclarations(design, 'light')}}`,
+          `:where(:root[data-sv-theme="dark"]){${documentDeclarations(design, 'dark')}}`,
+        ]),
+    fallbackPartRules(root),
     design.fonts.faces ?? '',
     design.stylesheet,
   ]
@@ -164,21 +197,142 @@ export function declaredAt(
 /**
  * Collect the custom properties declared in `css` by rules whose selector list contains a
  * selector `matches` accepts. Later declarations win, as in the cascade for equal specificity.
- * Only plain top-level rules are read; at-rules are skipped.
+ *
+ * Only plain top-level rules are read. Every at-rule is skipped whole: block at-rules (`@media`,
+ * `@supports`, `@layer`, `@container`, `@scope`, `@starting-style`, `@font-face`, …) with
+ * everything nested inside them, and statement at-rules (`@import …;`, `@layer a, b;`). Rules
+ * nested inside a plain rule (CSS nesting, `&:hover { … }`) are skipped too: they apply to other
+ * elements or states, not to the selector itself.
+ *
+ * Why it must skip them: the conformance kit checks contrast on the tokens in effect at the root
+ * on screen. A print-only or narrow-screen value under `@media` is not in effect there, and reading
+ * it would check (and pass or fail) the wrong colours.
+ *
+ * Strings and comments are honoured, so a `{`, `}` or `;` inside `content: "…"` or a comment can't
+ * end a block early.
+ *
+ * @example
+ * customPropertiesFor('.a{--x:1} @media print{.a{--x:2}}', (s) => s === '.a') // Map { '--x' => '1' }
  */
 export function customPropertiesFor(
   css: string,
   matches: (selector: string) => boolean,
 ): Map<string, string> {
   const out = new Map<string, string>()
-  const withoutComments = css.replace(/\/\*[\s\S]*?\*\//g, '')
-  for (const rule of withoutComments.matchAll(/([^{}@]+)\{([^{}]*)\}/g)) {
-    const selectors = (rule[1] ?? '').split(',').map((s) => s.trim())
+  for (const rule of topLevelRules(css)) {
+    const selectors = rule.prelude.split(',').map((s) => s.trim())
     if (!selectors.some(matches)) continue
-    for (const d of (rule[2] ?? '').matchAll(/(--[\w-]+)\s*:\s*([^;]+);?/g))
-      if (d[1] !== undefined && d[2] !== undefined) out.set(d[1], d[2].trim())
+    for (const declaration of blockDeclarations(rule.body)) {
+      const colon = declaration.indexOf(':')
+      if (colon < 0) continue
+      const name = declaration.slice(0, colon).trim()
+      const value = declaration.slice(colon + 1).trim()
+      if (/^--[\w-]+$/.test(name) && value !== '') out.set(name, value)
+    }
   }
   return out
+}
+
+/** One plain top-level rule: its selector list and the text between its braces. */
+interface PlainRule {
+  readonly prelude: string
+  readonly body: string
+}
+
+/** A newline as CSS counts it: it ends an unclosed string (CSS Syntax 3, "bad string"). */
+const isNewline = (ch: string): boolean => ch === '\n' || ch === '\r' || ch === '\f'
+
+/**
+ * Walk `css` one character at a time with comments removed: `onChar` receives every character
+ * outside comments, with `literal` true when it can't be structure: inside a string (quotes
+ * included) or escaped. As in CSS:
+ * - a backslash and the character after it are always literal, inside a string or not, so
+ *   `.z\}` is part of a selector and never closes a block;
+ * - an unescaped newline ends an unclosed string, so one bad string can't swallow the rest of the
+ *   stylesheet (the newline itself is ordinary whitespace).
+ */
+function scan(css: string, onChar: (ch: string, literal: boolean) => void): void {
+  let quote: string | undefined
+  for (let i = 0; i < css.length; i += 1) {
+    const ch = css.charAt(i)
+    if (ch === '\\') {
+      onChar(ch, true)
+      if (i + 1 < css.length) {
+        i += 1
+        onChar(css.charAt(i), true)
+      }
+    } else if (quote !== undefined) {
+      if (isNewline(ch)) {
+        quote = undefined
+        onChar(ch, false)
+      } else {
+        onChar(ch, true)
+        if (ch === quote) quote = undefined
+      }
+    } else if (ch === '/' && css.charAt(i + 1) === '*') {
+      const close = css.indexOf('*/', i + 2)
+      i = close < 0 ? css.length : close + 1
+    } else {
+      if (ch === '"' || ch === "'") quote = ch
+      onChar(ch, quote !== undefined)
+    }
+  }
+}
+
+/** The plain (non-at-rule) top-level rules of a stylesheet, in order. */
+function topLevelRules(css: string): PlainRule[] {
+  const rules: PlainRule[] = []
+  let depth = 0
+  let prelude = ''
+  let body = ''
+  let skipping = false
+  scan(css, (ch, literal) => {
+    if (depth === 0) {
+      if (literal) prelude += ch
+      else if (ch === '{') {
+        depth = 1
+        skipping = prelude.trim().startsWith('@')
+        body = ''
+      } else if (ch === ';' || ch === '}')
+        prelude = '' // a statement at-rule, or a stray brace
+      else prelude += ch
+      return
+    }
+    if (!literal && ch === '{') depth += 1
+    else if (!literal && ch === '}') depth -= 1
+    if (depth > 0) body += ch
+    else {
+      if (!skipping) rules.push({ prelude: prelude.trim(), body })
+      prelude = ''
+    }
+  })
+  return rules
+}
+
+/** The declarations directly inside a rule's block; nested blocks are skipped whole. */
+function blockDeclarations(body: string): string[] {
+  const declarations: string[] = []
+  let depth = 0
+  let current = ''
+  scan(body, (ch, literal) => {
+    if (!literal && ch === '{') {
+      depth += 1
+      current = '' // what came before a nested block was its selector, not a declaration
+      return
+    }
+    if (!literal && ch === '}') {
+      depth = Math.max(0, depth - 1)
+      current = ''
+      return
+    }
+    if (depth > 0) return
+    if (!literal && ch === ';') {
+      declarations.push(current)
+      current = ''
+    } else current += ch
+  })
+  declarations.push(current)
+  return declarations
 }
 
 /** Resolve every `var()` in a declaration map; unresolvable entries are dropped. */

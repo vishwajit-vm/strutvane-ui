@@ -13,7 +13,8 @@ import { useContext } from 'react'
 import { DesignContext } from '../design/DesignProvider.tsx'
 import type { Design } from '../design/define-design.ts'
 import { plain } from '../design/plain/index.ts'
-import type { IllustrationSlots, ShellSlots, SkinSlots } from '../design/slots.ts'
+import type { ActiveSkinSlots, IllustrationSlots, ShellSlots } from '../design/slots.ts'
+import { activeSkinsOf } from './active-skins.ts'
 
 /** The design in effect: the provider's, else the plain design. */
 export function useActiveDesign(): Design {
@@ -21,14 +22,15 @@ export function useActiveDesign(): Design {
 }
 
 /**
- * The component skins of the design in effect.
+ * The component skins of the design in effect, with every optional slot filled in (see
+ * `active-skins.ts`).
  *
  * @example
  * const { Button } = useSkins()
  * return <Button variant="primary">Save</Button>
  */
-export function useSkins(): SkinSlots {
-  return useActiveDesign().skins
+export function useSkins(): ActiveSkinSlots {
+  return activeSkinsOf(useActiveDesign().skins)
 }
 
 /** The shell slots of the design in effect. */

@@ -16,6 +16,10 @@
  *   paint, so a dark-mode user never sees a white flash.
  * - **Overrides:** the four public tokens (`--brand-hue`, `--font-sans`, `--radius`, `--density`).
  *   Invalid values are dropped, never written into CSS.
+ * - **The document follows the theme:** `data-sv-theme` on `<html>` is kept in step with the theme
+ *   on screen, so the stylesheet's `:root[data-sv-theme]` rule gives the page scrollbar and the
+ *   overscroll area the theme's `color-scheme` and ground colour. Pass `documentTheme={false}`
+ *   when the admin is embedded in a page of the app's own; `<html>` is then left alone.
  *
  * @module
  */
@@ -123,6 +127,24 @@ function useSystemTheme(enabled: boolean): ThemeName {
   return theme
 }
 
+/**
+ * Put `data-sv-theme` on `<html>` while `theme` is set, and restore what was there before (the
+ * value `THEME_SCRIPT` wrote, another provider's, or nothing) when it changes to `undefined` or the
+ * provider unmounts. No `document` (server rendering): nothing to do.
+ */
+function useDocumentTheme(theme: ThemeName | undefined): void {
+  useEffect(() => {
+    if (theme === undefined || typeof document === 'undefined') return
+    const html = document.documentElement
+    const before = html.getAttribute('data-sv-theme')
+    html.setAttribute('data-sv-theme', theme)
+    return () => {
+      if (before === null) html.removeAttribute('data-sv-theme')
+      else html.setAttribute('data-sv-theme', before)
+    }
+  }, [theme])
+}
+
 /** Props of {@link DesignProvider}. */
 export interface DesignProviderProps {
   readonly design: Design
@@ -138,6 +160,17 @@ export interface DesignProviderProps {
   readonly nonce?: string
   /** Inject the design's stylesheet. Default `true`. */
   readonly injectStyles?: boolean
+  /**
+   * Keep `data-sv-theme` on `<html>` in step with the theme on screen, and write the document's
+   * theme rule into the stylesheet, so the page scrollbar and overscroll area follow it (see the
+   * module comment). Default `true`; only the outermost provider ever does it. Set `false` when
+   * the admin is only part of a page: `<html>` and its background are then left alone. The
+   * previous value of the attribute is restored when the provider unmounts.
+   *
+   * @example
+   * <DesignProvider design={crisp} documentTheme={false}>…</DesignProvider>
+   */
+  readonly documentTheme?: boolean
   readonly children?: ReactNode
 }
 
@@ -150,6 +183,7 @@ export function DesignProvider({
   overrides,
   nonce,
   injectStyles = true,
+  documentTheme = true,
   children,
 }: DesignProviderProps): ReactElement {
   const [own, setOwn] = useState<ThemePreference>(() => readStoredTheme() ?? defaultTheme)
@@ -164,9 +198,20 @@ export function DesignProvider({
     },
     [controlled, onThemeChange],
   )
+  // Only the outermost provider owns the document: a nested one (a preview of another design, a
+  // themed panel) must neither rewrite <html> nor restore it out of order when it unmounts.
+  const outermost = useContext(DesignContext) === null
+  const ownsDocument = documentTheme && outermost
+  useDocumentTheme(ownsDocument ? resolvedTheme : undefined)
   const css = useMemo(
-    () => (injectStyles ? designStylesheet(design, overrides ? { overrides } : {}) : ''),
-    [design, overrides, injectStyles],
+    () =>
+      injectStyles
+        ? designStylesheet(design, {
+            ...(overrides ? { overrides } : {}),
+            documentTheme: ownsDocument,
+          })
+        : '',
+    [design, overrides, injectStyles, ownsDocument],
   )
   const value = useMemo(
     () => ({ design, theme, resolvedTheme, setTheme }),

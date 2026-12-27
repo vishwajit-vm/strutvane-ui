@@ -192,6 +192,7 @@ export const defaultMessages: MessageCatalog = Object.freeze({
   'ui.nav.breadcrumbs': 'Breadcrumb',
   'ui.nav.openMenu': 'Open menu',
   'ui.nav.closeMenu': 'Close menu',
+  'ui.nav.close': 'Close',
   'ui.palette.open': 'Search and commands',
   'ui.palette.label': 'Search screens, records and commands',
   'ui.palette.screens': 'Screens',

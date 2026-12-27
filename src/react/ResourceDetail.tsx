@@ -213,7 +213,7 @@ export function ResourceDetail(props: ResourceDetailProps): ReactElement {
             )
             const to = relatedRecordPath(field, data[field.name], manifest)
             return (
-              <div key={field.name}>
+              <div key={field.name} data-sv-type={field.type}>
                 <dt>{field.label}</dt>
                 <dd>
                   <RenderBoundary fallback={<CellFallback />} resetKey={data[field.name]}>

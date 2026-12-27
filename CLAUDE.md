@@ -82,6 +82,13 @@ node ../tooling/scripts/sync.mjs --repo ui   # re-sync shared configs from tooli
   (timeline) / ≥ 30 s (grid), only while visible, paused after 429/503 until `Retry-After`; at
   most 4 widget requests at once; a 403/404 looks like an unknown path. The screen types are
   declared in ui until the framework peer moves to 0.5.
+- **Design hooks from the Strata review** (`test/strata-followups.test.tsx`,
+  `test/design/custom-properties.test.ts`): `<html data-sv-theme>` follows the theme (outermost
+  provider only, restored on unmount; `documentTheme={false}` opts out and drops the `:root` rule);
+  optional-skin fallbacks get neutral `:where()` CSS in every generated stylesheet (`fallback-styles.ts`); list `th`/`td` carry `data-sv-type` (+ `data-sv-align="end"`
+  on numbers); enum cells are `Badge`s; cell content sits in `cell-value`; optional skins
+  (`Tooltip`) are filled from plain by `useSkins()`; `Select` gets `<button><selectedcontent>` only where
+  supported; `customPropertiesFor` never reads inside an at-rule or a nested rule.
 
 ## Boundaries (non-negotiable)
 

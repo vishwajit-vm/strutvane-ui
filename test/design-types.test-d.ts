@@ -1,6 +1,6 @@
 // Type-level tests for the Design contract: misuse must fail to compile (checked by tsc and by
 // vitest's typecheck mode; nothing here runs).
-import type { ComponentType } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import { describe, expectTypeOf, test } from 'vitest'
 import type {
   ButtonProps,
@@ -9,6 +9,7 @@ import type {
   DesignDefinition,
   PublicOverrides,
   ScaleTokens,
+  ShellProps,
   SkinSlots,
   TableProps,
 } from '../src/design/index.ts'
@@ -36,6 +37,26 @@ describe('defineDesign', () => {
     const { stylesheet: _css, ...noCss } = base
     // @ts-expect-error the stylesheet is required
     defineDesign(noCss)
+  })
+
+  test('the optional Tooltip skin: absent compiles (designs from before it), wrong props do not', () => {
+    const { Tooltip: _tooltip, ...older } = plain.skins
+    expectTypeOf(defineDesign({ ...base, skins: older })).toExtend<Design>()
+    // @ts-expect-error the Tooltip skin, when given, must accept TooltipProps
+    const wrong: SkinSlots = { ...plain.skins, Tooltip: Wrong }
+    expectTypeOf(wrong).toExtend<SkinSlots>()
+  })
+
+  test('the Shell may ignore closeNav, and a ShellProps object without it compiles', () => {
+    const props: ShellProps = {
+      skipLink: null,
+      sidebar: null,
+      topBar: null,
+      main: null,
+      navOpen: false,
+      onCloseNav: () => {},
+    }
+    expectTypeOf(props.closeNav).toEqualTypeOf<ReactNode | undefined>()
   })
 
   test('a slot with the wrong props fails to compile', () => {

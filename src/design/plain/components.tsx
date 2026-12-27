@@ -30,6 +30,7 @@ import type {
   TableProps,
   TextareaProps,
   ToastProps,
+  TooltipProps,
   TopBarProps,
 } from '../slots.ts'
 
@@ -45,7 +46,10 @@ export function Shell(props: ShellProps): ReactElement {
         // biome-ignore lint/a11y/useKeyWithClickEvents: Escape and the close button already close the drawer.
         <div className="svp-scrim" data-sv-part="scrim" onClick={props.onCloseNav} />
       ) : null}
-      <div className="svp-shell-nav">{props.sidebar}</div>
+      <div className="svp-shell-nav">
+        {props.closeNav ?? null}
+        {props.sidebar}
+      </div>
       <div className="svp-shell-body">
         {props.topBar}
         {props.main}
@@ -268,6 +272,15 @@ export function Skeleton({ lines }: SkeletonProps): ReactElement {
       ))}
     </div>
   )
+}
+
+/** A tooltip bubble, below its anchor; nothing while closed. */
+export function Tooltip({ open, tooltipProps, children }: TooltipProps): ReactElement | null {
+  return open ? (
+    <span className="svp-tooltip" {...tooltipProps}>
+      {children}
+    </span>
+  ) : null
 }
 
 /** The plain design draws no icons: labels carry the meaning. */

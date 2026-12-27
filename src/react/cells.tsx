@@ -8,6 +8,7 @@
 import type { ReactElement } from 'react'
 import { isIsoDate } from '../core/validation.ts'
 import { useStrutvane } from './context.ts'
+import { useSkins } from './design-hooks.ts'
 import { relationId, useRelationLabel } from './relations.ts'
 import type { Cell } from './types.ts'
 
@@ -138,6 +139,22 @@ export const JsonCell: Cell = ({ value }) => {
   return <code>{JSON.stringify(value)}</code>
 }
 
+/**
+ * Enum values (`type: "enum"`): the design's `Badge` skin with tone `neutral`, so a status column
+ * reads as a set of labels and not as free text. The value itself is the text (the badge's colour
+ * says nothing on its own); an empty value is the empty marker, never an empty badge. A value that
+ * is not a string (a malformed record) is shown as plain text, outside a badge.
+ */
+export const EnumCell: Cell = ({ value }) => {
+  const { t } = useStrutvane()
+  const { Badge } = useSkins()
+  if (isEmpty(value)) return <>{t('ui.cell.empty')}</>
+  // Objects are never dumped raw (as in DefaultCell); other primitives are shown as text.
+  if (typeof value === 'object') return <>{t('ui.cell.empty')}</>
+  if (typeof value !== 'string') return <>{String(value)}</>
+  return <Badge tone="neutral">{value}</Badge>
+}
+
 /** Arrays: the number of items. */
 export const ArrayCell: Cell = ({ value }) => {
   const { t, locale } = useStrutvane()
@@ -165,4 +182,5 @@ export const defaultCells: Readonly<Record<string, Cell>> = Object.freeze({
   belongsTo: RelationCell,
   array: ArrayCell,
   json: JsonCell,
+  enum: EnumCell,
 })

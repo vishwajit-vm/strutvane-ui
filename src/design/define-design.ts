@@ -30,6 +30,7 @@ import { parseColor } from './color.ts'
 import {
   ILLUSTRATION_SLOTS,
   type IllustrationSlots,
+  OPTIONAL_SKIN_SLOTS,
   SHELL_SLOTS,
   type ShellSlots,
   SKIN_SLOTS,
@@ -203,6 +204,15 @@ export function validateDesign(design: DesignDefinition): string[] {
     for (const slot of names)
       if (!isComponent(slots[slot])) problems.push(`${group}.${slot} is missing (a component)`)
   }
+  // Optional skins may be absent, but one that is present must be a component: a typo'd value
+  // (a string, `null`) would otherwise crash the first screen that shows a tooltip.
+  const skins = (typeof d.skins === 'object' && d.skins !== null ? d.skins : {}) as Record<
+    string,
+    unknown
+  >
+  for (const slot of OPTIONAL_SKIN_SLOTS)
+    if (slot in skins && skins[slot] !== undefined && !isComponent(skins[slot]))
+      problems.push(`skins.${slot} must be a component when it is given`)
   for (const theme of ['light', 'dark'] as const) {
     const t = d.tokens?.[theme]
     for (const token of COLOR_TOKENS) {

@@ -45,6 +45,20 @@ export interface ShellProps {
   readonly navOpen: boolean
   /** Close the drawer (scrim click). */
   readonly onCloseNav: () => void
+  /**
+   * A labelled close button for the drawer (`data-sv-part="drawer-close"`), given only while
+   * `navOpen`, else `null`. Place it inside the drawer, before the sidebar, and hide it where the
+   * sidebar is not a drawer.
+   *
+   * Why: on a phone the open drawer covers the top bar's menu button, so without it the only ways
+   * out are a scrim tap and Escape, which a touch or switch user may not find. Clicking it closes
+   * the drawer and returns focus to the menu button. Optional, so a design written before it
+   * existed keeps compiling; such a design simply doesn't show it.
+   *
+   * @example
+   * {props.navOpen ? <div className="acme-drawer">{props.closeNav}{props.sidebar}</div> : null}
+   */
+  readonly closeNav?: ReactNode
 }
 
 /** Props of the link component the `Sidebar` slot receives (it sets `aria-current` itself). */
@@ -188,8 +202,15 @@ export interface AlertProps extends HTMLAttributes<HTMLDivElement> {
 
 /** Props of the `Table` skin: a scroll box around a `<table>`. */
 export interface TableProps {
-  /** Spread on the scroll box (it carries the ref, `role="region"`, label and `tabIndex`). */
-  readonly regionProps: HTMLAttributes<HTMLDivElement> & { readonly ref?: Ref<HTMLDivElement> }
+  /**
+   * Spread on the scroll box (it carries the ref, `role="region"`, label and `tabIndex`). A list's
+   * box also carries `data-sv-viewport="table"`: the list's viewport, which the virtualizer
+   * scrolls and which a design bounds in height for a sticky header (docs/design-contract.md §7).
+   */
+  readonly regionProps: HTMLAttributes<HTMLDivElement> & {
+    readonly ref?: Ref<HTMLDivElement>
+    readonly 'data-sv-viewport'?: 'table'
+  }
   /** Spread on the `<table>`. */
   readonly tableProps: TableHTMLAttributes<HTMLTableElement>
   readonly density: Density
@@ -249,6 +270,31 @@ export interface IconProps {
   readonly size?: 'sm' | 'md'
 }
 
+/**
+ * Props of the optional `Tooltip` skin: the bubble of a tooltip, nothing more.
+ *
+ * The behaviour owns everything else: it wraps the trigger and the bubble in
+ * `[data-sv-part="tooltip-anchor"]`, opens the bubble on keyboard focus and after a short hover,
+ * keeps it open while the pointer is over the anchor or the bubble, and closes it on Escape, blur
+ * and pointer leave (WCAG 1.4.13: dismissible, hoverable, persistent). The trigger's accessible
+ * name already says the text, so the bubble is `aria-hidden` (it arrives in `tooltipProps`): it
+ * only shows the text to sighted mouse, keyboard and touch users, where a native `title` showed it
+ * to mouse users alone, unstyled.
+ *
+ * @example
+ * export function Tooltip({ open, tooltipProps, children }: TooltipProps) {
+ *   return open ? <span className="acme-tooltip" {...tooltipProps}>{children}</span> : null
+ * }
+ */
+export interface TooltipProps {
+  /** Whether to show the bubble now; render nothing when `false`. */
+  readonly open: boolean
+  /** Spread on the bubble (`id`, `aria-hidden`, `data-sv-part="tooltip"`). */
+  readonly tooltipProps: HTMLAttributes<HTMLElement>
+  /** The text. */
+  readonly children: ReactNode
+}
+
 /** Props of every illustration: decorative pictures for empty and error states. */
 export interface IllustrationProps {
   readonly className?: string
@@ -283,7 +329,15 @@ export interface SkinSlots {
   readonly Chip: ComponentType<ChipProps>
   readonly Skeleton: ComponentType<SkeletonProps>
   readonly Icon: ComponentType<IconProps>
+  /**
+   * The tooltip bubble ({@link TooltipProps}). Optional: added after the first designs shipped,
+   * so a design without it keeps compiling, and the plain design's bubble is used in its place.
+   */
+  readonly Tooltip?: ComponentType<TooltipProps>
 }
+
+/** The skins as behaviour components get them from `useSkins()`: every optional one filled in. */
+export type ActiveSkinSlots = Required<SkinSlots>
 
 /** The illustrations (empty and error states). */
 export interface IllustrationSlots {
@@ -321,6 +375,14 @@ export const SKIN_SLOTS: readonly (keyof SkinSlots)[] = Object.freeze([
   'Skeleton',
   'Icon',
 ])
+
+/** The names of the skin slots a design may leave out (derived from {@link SkinSlots}). */
+export type OptionalSkinSlot = {
+  [K in keyof SkinSlots]-?: undefined extends SkinSlots[K] ? K : never
+}[keyof SkinSlots]
+
+/** Skin slots a design may leave out (the plain design's is used then); checked when present. */
+export const OPTIONAL_SKIN_SLOTS: readonly OptionalSkinSlot[] = Object.freeze(['Tooltip'])
 
 /** Every illustration slot name, for runtime checks. */
 export const ILLUSTRATION_SLOTS: readonly (keyof IllustrationSlots)[] = Object.freeze([

@@ -476,6 +476,7 @@ function SignedIn(props: SignedInProps): ReactElement {
   // Not on the first render (nothing changed yet) and not for query-only changes (list state).
   const shownPath = useRef(pathname)
   const [navOpen, setNavOpen] = useState(false)
+  const menuButtonRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (shownPath.current === pathname) return
     shownPath.current = pathname
@@ -669,6 +670,7 @@ function SignedIn(props: SignedInProps): ReactElement {
     <TopBar
       menuButton={
         <Button
+          ref={menuButtonRef}
           variant="ghost"
           icon="menu"
           data-sv-part="menu-button"
@@ -758,6 +760,27 @@ function SignedIn(props: SignedInProps): ReactElement {
     <Shell
       navOpen={navOpen}
       onCloseNav={() => setNavOpen(false)}
+      closeNav={
+        navOpen ? (
+          <Button
+            variant="ghost"
+            icon="x"
+            data-sv-part="drawer-close"
+            aria-label={t('ui.nav.closeMenu')}
+            onClick={() => {
+              setNavOpen(false)
+              // The close button leaves with the drawer: put focus back where the drawer came from,
+              // not on <body> (WCAG 2.4.3).
+              menuButtonRef.current?.focus()
+            }}
+          >
+            {/* A word, not a "×" glyph: a design that draws the x icon would otherwise show two
+                crosses, and a design without icons still shows a label. The accessible name
+                ("Close menu") contains it (WCAG 2.5.3). */}
+            {t('ui.nav.close')}
+          </Button>
+        ) : null
+      }
       skipLink={
         <a href="#sv-main" data-sv-part="skip-link">
           {t('ui.app.skip')}

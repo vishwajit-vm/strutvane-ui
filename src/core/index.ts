@@ -10,6 +10,11 @@
  */
 
 export {
+  type ColumnAlign,
+  columnAlign,
+  columnHints,
+} from './column-hints.ts'
+export {
   DEFAULT_API_URL,
   type EndpointOptions,
   type Endpoints,
