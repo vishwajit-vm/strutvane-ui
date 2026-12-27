@@ -376,8 +376,13 @@ export const SKIN_SLOTS: readonly (keyof SkinSlots)[] = Object.freeze([
   'Icon',
 ])
 
+/** The names of the skin slots a design may leave out (derived from {@link SkinSlots}). */
+export type OptionalSkinSlot = {
+  [K in keyof SkinSlots]-?: undefined extends SkinSlots[K] ? K : never
+}[keyof SkinSlots]
+
 /** Skin slots a design may leave out (the plain design's is used then); checked when present. */
-export const OPTIONAL_SKIN_SLOTS: readonly (keyof SkinSlots)[] = Object.freeze(['Tooltip'])
+export const OPTIONAL_SKIN_SLOTS: readonly OptionalSkinSlot[] = Object.freeze(['Tooltip'])
 
 /** Every illustration slot name, for runtime checks. */
 export const ILLUSTRATION_SLOTS: readonly (keyof IllustrationSlots)[] = Object.freeze([

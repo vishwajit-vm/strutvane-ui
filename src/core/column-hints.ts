@@ -8,17 +8,13 @@
  * leave it ragged. Numbers line up only when right-aligned with tabular figures, the convention
  * of every spreadsheet and ledger.
  *
+ * "Numeric" is the one set the rest of the behaviour already uses ({@link NUMERIC_TYPES}: client
+ * validation, the filter builder, form values), so a new numeric field type is added in one place.
+ *
  * @module
  */
 
-/** Field types whose values are numbers (integers, decimals, money): right-aligned in lists. */
-export const NUMERIC_FIELD_TYPES: ReadonlySet<string> = new Set([
-  'integer',
-  'bigInteger',
-  'float',
-  'decimal',
-  'money',
-])
+import { NUMERIC_TYPES } from './validation.ts'
 
 /** Where a column's content sits: `end` for numbers, `undefined` (the design's default) otherwise. */
 export type ColumnAlign = 'end' | undefined
@@ -31,7 +27,7 @@ export type ColumnAlign = 'end' | undefined
  * columnAlign('string') // undefined
  */
 export function columnAlign(type: string): ColumnAlign {
-  return NUMERIC_FIELD_TYPES.has(type) ? 'end' : undefined
+  return NUMERIC_TYPES.has(type) ? 'end' : undefined
 }
 
 /**

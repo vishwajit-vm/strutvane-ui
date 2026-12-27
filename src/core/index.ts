@@ -13,7 +13,6 @@ export {
   type ColumnAlign,
   columnAlign,
   columnHints,
-  NUMERIC_FIELD_TYPES,
 } from './column-hints.ts'
 export {
   DEFAULT_API_URL,

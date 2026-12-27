@@ -54,6 +54,7 @@ export {
   type InputProps,
   type NavLinkProps,
   OPTIONAL_SKIN_SLOTS,
+  type OptionalSkinSlot,
   type PageHeaderProps,
   type PopoverProps,
   type SelectProps,

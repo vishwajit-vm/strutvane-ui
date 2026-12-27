@@ -14,15 +14,17 @@ import { type Design, defineDesign, validateDesign } from '../src/design/define-
 import { Tooltip as PlainTooltip } from '../src/design/plain/components.tsx'
 import { plain } from '../src/design/plain/index.ts'
 import { PLAIN_STYLESHEET } from '../src/design/plain/styles.ts'
-import type { TooltipProps } from '../src/design/slots.ts'
+import { OPTIONAL_SKIN_SLOTS, type SkinSlots, type TooltipProps } from '../src/design/slots.ts'
 import { designStylesheet } from '../src/design/stylesheet.ts'
+import { activeSkinsOf, PLAIN_OPTIONAL_SKINS } from '../src/react/active-skins.ts'
 import { isCutOff } from '../src/react/CellValue.tsx'
 import { EnumCell } from '../src/react/cells.tsx'
-import { activeSkinsOf, supportsSelectedContent, useSkins } from '../src/react/design-hooks.ts'
+import { useSkins } from '../src/react/design-hooks.ts'
 import { BackButton } from '../src/react/PageHeading.tsx'
 import { ResourceDetail } from '../src/react/ResourceDetail.tsx'
 import { ResourceList } from '../src/react/ResourceList.tsx'
 import { StrutvaneApp } from '../src/react/StrutvaneApp.tsx'
+import { supportsSelectedContent } from '../src/react/selected-content.ts'
 import { TOOLTIP_DELAY_MS, WithTooltip } from '../src/react/WithTooltip.tsx'
 import { createReferenceApi } from '../src/testing/reference-api.ts'
 import { invoiceResource } from './fixtures/manifest.ts'
@@ -331,6 +333,18 @@ describe('5. the Tooltip slot replaces the native title of the Back button', () 
     await user.tab()
     await user.tab()
     expect(view.container.querySelector('em.acme-tip')).toHaveTextContent(BACK)
+  })
+
+  test('every optional skin has a plain fallback, and the plain design itself provides it', () => {
+    for (const slot of OPTIONAL_SKIN_SLOTS) {
+      expect(PLAIN_OPTIONAL_SKINS[slot]).toBe(plain.skins[slot])
+      const { [slot]: _drop, ...without } = plain.skins
+      expect(activeSkinsOf(without)[slot]).toBe(PLAIN_OPTIONAL_SKINS[slot])
+      // An explicit `undefined` (a design spreading a partial object) is filled the same way.
+      expect(
+        activeSkinsOf({ ...plain.skins, [slot]: undefined } as unknown as SkinSlots)[slot],
+      ).toBe(PLAIN_OPTIONAL_SKINS[slot])
+    }
   })
 
   test('a design that gives a Tooltip that is not a component is refused', () => {

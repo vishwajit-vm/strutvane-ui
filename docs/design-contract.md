@@ -169,6 +169,11 @@ Every slot is a function component. Its props are typed in `@strutvane/ui/design
 | `Tooltip` *(optional)* | `open`, `tooltipProps`, `children` | the bubble only, while `open` (render nothing otherwise); spread `tooltipProps` on it. The behaviour places it inside `[data-sv-part="tooltip-anchor"]` (make that `position: relative` and position the bubble against it), opens it on keyboard focus and after a short hover, keeps it open while the pointer is over the anchor or the bubble, and closes it on Escape, blur and pointer leave (WCAG 1.4.13). The trigger's accessible name already holds the text, so the bubble is `aria-hidden`: it only shows the text to sighted people. Without this slot the plain design's tooltip is used |
 | `Empty`, `NotFound`, `Forbidden`, `Error` | `className` | decorative pictures, token colours only |
 
+**How the contract grows:** a slot added after designs have shipped is always *optional*
+(`OPTIONAL_SKIN_SLOTS`), with the plain design's component as the fallback, and a new prop on an
+existing slot is optional too (like `closeNav`). So a published design keeps compiling and keeps
+its look on a newer `@strutvane/ui`, and adopts the new part when it is ready.
+
 ## 7. The stylesheet
 
 `stylesheet` is CSS text. `<DesignProvider>` injects it after the generated token rules, inside
@@ -199,7 +204,7 @@ Besides your slots' own classes, style these hooks the behaviour renders:
 | `[data-sv-density="compact"]` | a compact table (sizes recompute themselves) |
 | `[data-sv-viewport="table"]`, `table-head` | the `Table` scroll box (the attribute arrives in `regionProps`; it is not a `data-sv-part`, so your own `data-sv-part` on the box stays) and the `<thead>`; see **Sticky table header** below |
 | `th[data-sv-type]`, `td[data-sv-type]` | list columns carry their field type (`integer`, `decimal`, `money`, `date`, `enum`, …; the title column too) |
-| `[data-sv-align="end"]` | numeric list columns (`integer`, `bigInteger`, `float`, `decimal`, `money`) on the `th` and every `td`: right-align them and use `font-variant-numeric: tabular-nums`, so digits line up |
+| `[data-sv-align="end"]` | numeric list columns (`integer`, `bigInteger`, `float`, `decimal`, `money`, `percent`: the behaviour's one numeric set) on the `th` and every `td`: right-align them and use `font-variant-numeric: tabular-nums`, so digits line up |
 | `cell-value` | a `<span>` around every list cell's content. Cells don't wrap (`white-space: nowrap`), so a very long value makes a very wide column; to truncate, give it `display: block; overflow: hidden; text-overflow: ellipsis; max-width: …` (a `max-width` on a `td` is ignored in table layout). The full value stays in the DOM (screen readers read all of it, the record page shows all of it), and when a pointer rests on a cut-off value the behaviour sets its `title` to the full text |
 | `details > div[data-sv-type]` | each record field carries its field type too |
 | `drawer-close` | the drawer's close button (`closeNav` of the `Shell` slot); keep it at least 44 × 44 px |
