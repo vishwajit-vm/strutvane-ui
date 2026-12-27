@@ -14,6 +14,7 @@ import { type ReactElement, type ReactNode, useId } from 'react'
 import { useStrutvane } from './context.ts'
 import { useShellSlots, useSkins } from './design-hooks.ts'
 import { Link, useOptionalRouter } from './router.tsx'
+import { WithTooltip } from './WithTooltip.tsx'
 
 /** One breadcrumb; the last one is the current page. */
 export interface Crumb {
@@ -88,21 +89,24 @@ export function BackButton(props: {
   const { t } = useStrutvane()
   const router = useOptionalRouter()
   const label = t('ui.nav.backTo', { page: props.parent.label })
+  // The visible text is just "Back"; where it goes is in the accessible name and, for sighted
+  // keyboard, mouse and touch users alike, in the design's tooltip (not a native `title`).
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      icon="arrow-left"
-      data-sv-part="back"
-      aria-label={label}
-      title={label}
-      onClick={() => {
-        if (!router) return
-        if (router.canGoBack) router.back()
-        else router.navigate(props.parent.to)
-      }}
-    >
-      {t('ui.nav.back')}
-    </Button>
+    <WithTooltip label={label}>
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="arrow-left"
+        data-sv-part="back"
+        aria-label={label}
+        onClick={() => {
+          if (!router) return
+          if (router.canGoBack) router.back()
+          else router.navigate(props.parent.to)
+        }}
+      >
+        {t('ui.nav.back')}
+      </Button>
+    </WithTooltip>
   )
 }

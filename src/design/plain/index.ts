@@ -36,6 +36,7 @@ import {
   Table,
   Textarea,
   Toast,
+  Tooltip,
   TopBar,
 } from './components.tsx'
 import { PLAIN_STYLESHEET } from './styles.ts'
@@ -70,6 +71,7 @@ export const plain: Design = defineDesign({
     Chip,
     Skeleton,
     Icon,
+    Tooltip,
   },
   chartPalette,
   illustrations: {

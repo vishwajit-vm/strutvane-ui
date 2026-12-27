@@ -10,6 +10,7 @@
  * @module
  */
 
+export { CellValue, type CellValueProps, isCutOff } from './CellValue.tsx'
 export {
   CommandPalette,
   type CommandPaletteProps,
@@ -24,6 +25,7 @@ export {
   DecimalCell,
   DefaultCell,
   defaultCells,
+  EnumCell,
   JsonCell,
   NumberCell,
   RelationCell,
@@ -156,6 +158,7 @@ export {
   WidgetGrid,
   type WidgetGridProps,
 } from './WidgetGrid.tsx'
+export { TOOLTIP_DELAY_MS, WithTooltip, type WithTooltipProps } from './WithTooltip.tsx'
 export {
   CheckboxWidget,
   DateTimeWidget,

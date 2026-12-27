@@ -121,7 +121,7 @@ import { plain } from '@strutvane/ui/design/plain'
 </DesignProvider>
 ```
 
-A design provides tokens for light and dark, sizes, fonts, the shell (`Shell`, `Sidebar`, `TopBar`, `AuthLayout`, `PageHeader`), sixteen component skins, a chart palette and four illustrations. Apps brand any design with four public tokens: `--brand-hue`, `--font-sans`, `--radius` and `--density`. To build one, read **[docs/design-contract.md](docs/design-contract.md)**; every design must pass:
+A design provides tokens for light and dark, sizes, fonts, the shell (`Shell`, `Sidebar`, `TopBar`, `AuthLayout`, `PageHeader`), sixteen component skins (plus an optional `Tooltip`), a chart palette and four illustrations. Apps brand any design with four public tokens: `--brand-hue`, `--font-sans`, `--radius` and `--density`. To build one, read **[docs/design-contract.md](docs/design-contract.md)**; every design must pass:
 
 ```ts
 // @vitest-environment jsdom

@@ -49,6 +49,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { columnHints } from '../core/column-hints.ts'
 import { MAX_SEARCH_LENGTH } from '../core/list-query-url.ts'
 import { MAX_PAGE, pageSizeChoices, pageWindow } from '../core/list-state.ts'
 import { isApiProblemError, problemBannerText } from '../core/problems.ts'
@@ -57,6 +58,7 @@ import { maxPerPage } from '../core/resource-extensions.ts'
 import type { ApiRecord } from '../core/types.ts'
 import { COLLECTION_RELATION_TYPES } from '../core/validation.ts'
 import { loadViewPrefs, saveViewPrefs, type ViewPrefs } from '../core/view-prefs.ts'
+import { CellValue } from './CellValue.tsx'
 import { CellFallback } from './cells.tsx'
 import { useStrutvane } from './context.ts'
 import { useIllustrations, useSkins } from './design-hooks.ts'
@@ -234,6 +236,11 @@ export function ResourceList({
   const fields = useMemo(
     () => allFields.filter((f) => f.name === titleField || !hidden.has(f.name)),
     [allFields, hidden, titleField],
+  )
+  // Column id → its `data-sv-type` / `data-sv-align` hints, for the `th` and every `td`.
+  const hints = useMemo(
+    () => new Map(fields.map((field) => [field.name, columnHints(field.type)])),
+    [fields],
   )
   const columns = useMemo<ColumnDef<typeof features, ApiRecord>[]>(
     () =>
@@ -495,6 +502,9 @@ export function ResourceList({
             // A scrollable region must be reachable by keyboard (axe: scrollable-region-focusable).
             tabIndex: 0,
             role: 'region',
+            // The design's hook for the list viewport (a sticky header needs a bounded box; see
+            // docs/design-contract.md § "Sticky table header"). The virtualizer scrolls this box.
+            'data-sv-viewport': 'table',
             // Not the same name as the page's own region: landmarks must be told apart.
             'aria-label': t('ui.list.tableRegion', { resource: label }),
           }}
@@ -504,7 +514,7 @@ export function ResourceList({
           }}
         >
           <caption>{label}</caption>
-          <thead>
+          <thead data-sv-part="table-head">
             {table.getHeaderGroups().map((group) => (
               <tr key={group.id} aria-rowindex={virtualize ? 1 : undefined}>
                 {group.headers.map((header) => {
@@ -513,6 +523,7 @@ export function ResourceList({
                   return (
                     <th
                       key={header.id}
+                      {...hints.get(header.column.id)}
                       scope="col"
                       aria-sort={
                         canSort
@@ -558,8 +569,10 @@ export function ResourceList({
                   style={virtualize ? { height: ROW_HEIGHT } : undefined}
                 >
                   {row.getAllCells().map((cell) => (
-                    <td key={cell.id}>
-                      <table.FlexRender cell={cell} />
+                    <td key={cell.id} {...hints.get(cell.column.id)}>
+                      <CellValue>
+                        <table.FlexRender cell={cell} />
+                      </CellValue>
                     </td>
                   ))}
                   {hasActions && (
