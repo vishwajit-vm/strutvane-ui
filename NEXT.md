@@ -37,6 +37,10 @@ Patch changeset `strata-followups.md`; not versioned (the coordinator runs `chan
   `origin/main` 237/237 (temporary detached worktrees, removed afterwards), Strata (`_work/strata-polish`, branch
   `strata-polish`) 250/250 with lint on its 72 tracked files (an untracked `test/zz-preview.test.tsx` there fails
   the formatter and is not ours). Strata's `node_modules` restored with `npm ci`.
+- After the review fixes (5c7417a): ui gate 3x green in a row, 1,115 passed each, coverage 97.18 / 92.91 / 97.23 /
+  98.53. Design re-checks with that `dist`: Crisp `origin/main` 110/110, Vivid `origin/main` 237/237, Strata at
+  `strata-polish` ebb886d 273/273 with lint (no `--write`) clean on its 74 tracked files. Every design check ran in
+  a temporary detached worktree, removed afterwards; no design files were touched.
 
 ## How to verify
 ```bash
