@@ -178,7 +178,7 @@ describe('public overrides', () => {
       overrideProblems({ brandHue: 400, fontSans: 'x;}', radius: 'big' as '1px', density: 9 }),
     ).toEqual([
       'brandHue must be a number from 0 to 360',
-      'fontSans must be a font stack without ; { } < > \\ or comments',
+      'fontSans must be a font stack with balanced brackets and quotes, without ; { } < > @ \\, comments or url()',
       'radius must be a px, rem, calc() or var() length',
       'density must be a number from 0.5 to 2',
     ])

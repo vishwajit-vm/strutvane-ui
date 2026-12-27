@@ -1,3 +1,16 @@
+# fix/override-balance: stricter design-value sanitiser (2026-12-23)
+
+Worktree `packages/_work/ui-override`, branch `fix/override-balance` from `main` 1214046. `isSafeCssValue`
+(behind `defineDesign`, `overrideProblems`, `safeOverrides`) also refuses unbalanced `()`/`[]`, unclosed quotes,
+`@`, comment closers, control characters and resource/script functions (`url(`, `image-set(`, `expression(`, ...).
+Tests: `test/design/override-sanitiser.test.ts` (refused classes, the `Inter (` regression, two fast-check properties
+checked with an independent CSS tokenizer). Patch changeset added; not versioned (the coordinator runs
+`changeset version`). PR open, not merged (`RELEASE_ENABLED` is on).
+
+Verify: `npm ci && npm run ci` 3x; `npx vitest run test/design`.
+
+---
+
 # feat/admin-screens: admin screens from the manifest (hub RFC-0016 step 2, accepted, decision #148)
 
 Worktree `packages/_work/ui-screens`, branch `feat/admin-screens`, built on `feat/belongs-to-many-links`

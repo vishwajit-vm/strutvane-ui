@@ -120,6 +120,15 @@ Apps brand ANY design with four CSS custom properties, in their own `resources/u
 | `--radius` | a length | your radii (`calc(var(--radius) * 0.5)`, …) |
 | `--density` | 0.5–2 | your control and row heights (`calc(32px * var(--density))`) |
 
+Values passed to `<DesignProvider overrides>` (or `designStylesheet(design, { overrides })`) are
+checked before they are written into the stylesheet; `overrideProblems(overrides)` lists what is
+wrong, and a value that fails is dropped, never written. Text values (`fontSans`, `radius`, and
+every font, colour and shadow in a design, which `defineDesign` checks the same way) must have
+balanced `()` and `[]` and closed `'` / `"` quotes, and must not contain `;`, `{`, `}`, `<`, `>`,
+`\`, `@` (such as `@import`), comment markers, control characters or newlines, or `url(`,
+`image-set(`, `image(`, `src(`, `cross-fade(`, `element(` or `expression(`. An open bracket or
+quote would make the browser read past the end of the declaration and swallow the rules after it.
+
 Your `defaults` set their values at zero specificity (`:where(:root)`), so the app always wins.
 The kit checks that each one really changes your rendered tokens AND that your stylesheet uses
 them (a token nothing reads changes nothing on screen).
