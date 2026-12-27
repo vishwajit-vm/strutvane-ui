@@ -1,3 +1,40 @@
+# feat/strata-followups: Design-contract hooks from the Strata review (2026-12-27)
+
+Worktree `packages/_work/ui-strata-followups`, branch `feat/strata-followups` from `main` 5fa6184 (ui 0.5.1).
+The nine items of the Strata review (22 Dec, `_work/strata-polish/NEXT.md` "Needs `@strutvane/ui`") that a
+design can't fix because it can't change markup. Every hook is documented in `docs/design-contract.md`
+(§6 slots, §7 hooks, "The document follows the theme", "Sticky table header", "How the contract grows").
+Patch changeset `strata-followups.md`; not versioned (the coordinator runs `changeset version`).
+
+## Done
+1. Document theme: generated `:where(:root[data-sv-theme])` rule (color-scheme + bg); `<DesignProvider>` keeps
+   `data-sv-theme` on `<html>` in step, restores on unmount; `documentTheme={false}` opts out.
+2. `data-sv-type` on list `th`/`td` (+ record fields), `data-sv-align="end"` on `NUMERIC_TYPES` (`src/core/column-hints.ts`).
+3. `EnumCell` (Badge, tone neutral) for `enum` in lists and records.
+4. `CellValue` span (`data-sv-part="cell-value"`), `title` only when cut off (on pointer enter).
+5. Optional `Tooltip` skin (`TooltipProps`), filled from plain by `active-skins.ts`; `WithTooltip`; Back button uses it.
+6. Sticky header: `data-sv-viewport="table"` on the list region, `table-head` on `<thead>`; bounded-viewport approach
+   documented and implemented in plain (from 48 rem).
+7. `ShellProps.closeNav`: labelled drawer close button, focus back to the menu button.
+8. `customPropertiesFor`: a scanner that skips every at-rule and nested rule (strings/comments honoured);
+   `test/design/custom-properties.test.ts` covers the class + a fast-check property.
+9. `selected-content.ts`: `<button><selectedcontent>` first child of single-choice selects where supported.
+
+## How to verify
+```bash
+npm ci && npm run ci        # 3x
+npx vitest run test/strata-followups.test.tsx test/design/custom-properties.test.ts test/core/column-hints.test.ts
+```
+
+## Next
+- Coordinator: verify (gate 3x), merge, `changeset version` → 0.5.2 with the designs' peer range unchanged.
+- Designs (Crisp, Vivid, Strata): style the new hooks (numbers, enum badges, cell-value truncation, Tooltip,
+  sticky header viewport, drawer-close, select-button).
+- Later, separately: move the other native `title`s (screen values) to `WithTooltip` where a control is focusable;
+  render `set` fields as badges too (today they fall back to the empty marker).
+
+---
+
 # fix/override-balance: stricter design-value sanitiser (2026-12-23)
 
 Worktree `packages/_work/ui-override`, branch `fix/override-balance` from `main` 1214046. `isSafeCssValue`
