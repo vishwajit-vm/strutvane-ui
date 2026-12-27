@@ -774,7 +774,10 @@ function SignedIn(props: SignedInProps): ReactElement {
               menuButtonRef.current?.focus()
             }}
           >
-            ×
+            {/* A word, not a "×" glyph: a design that draws the x icon would otherwise show two
+                crosses, and a design without icons still shows a label. The accessible name
+                ("Close menu") contains it (WCAG 2.5.3). */}
+            {t('ui.nav.close')}
           </Button>
         ) : null
       }

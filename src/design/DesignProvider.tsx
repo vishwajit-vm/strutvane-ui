@@ -161,9 +161,11 @@ export interface DesignProviderProps {
   /** Inject the design's stylesheet. Default `true`. */
   readonly injectStyles?: boolean
   /**
-   * Keep `data-sv-theme` on `<html>` in step with the theme on screen, so the page scrollbar and
-   * overscroll area follow it (see the module comment). Default `true`. Set `false` when the admin
-   * is only part of a page; the previous value is restored when the provider unmounts either way.
+   * Keep `data-sv-theme` on `<html>` in step with the theme on screen, and write the document's
+   * theme rule into the stylesheet, so the page scrollbar and overscroll area follow it (see the
+   * module comment). Default `true`; only the outermost provider ever does it. Set `false` when
+   * the admin is only part of a page: `<html>` and its background are then left alone. The
+   * previous value of the attribute is restored when the provider unmounts.
    *
    * @example
    * <DesignProvider design={crisp} documentTheme={false}>…</DesignProvider>
@@ -196,10 +198,20 @@ export function DesignProvider({
     },
     [controlled, onThemeChange],
   )
-  useDocumentTheme(documentTheme ? resolvedTheme : undefined)
+  // Only the outermost provider owns the document: a nested one (a preview of another design, a
+  // themed panel) must neither rewrite <html> nor restore it out of order when it unmounts.
+  const outermost = useContext(DesignContext) === null
+  const ownsDocument = documentTheme && outermost
+  useDocumentTheme(ownsDocument ? resolvedTheme : undefined)
   const css = useMemo(
-    () => (injectStyles ? designStylesheet(design, overrides ? { overrides } : {}) : ''),
-    [design, overrides, injectStyles],
+    () =>
+      injectStyles
+        ? designStylesheet(design, {
+            ...(overrides ? { overrides } : {}),
+            documentTheme: ownsDocument,
+          })
+        : '',
+    [design, overrides, injectStyles, ownsDocument],
   )
   const value = useMemo(
     () => ({ design, theme, resolvedTheme, setTheme }),

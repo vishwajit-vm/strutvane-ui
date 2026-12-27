@@ -69,6 +69,21 @@ describe('customPropertiesFor reads only plain top-level rules', () => {
     expect(read(`.a, ${R} ,.b{--x:1}`)).toEqual({ '--x': '1' })
   })
 
+  test('a backslash escape is literal outside strings too: `\\}` never closes the at-rule (review case)', () => {
+    const css = `${R}{--fg:#777} @media print{.z\\}${R}{--fg:#000}}`
+    expect(read(css)).toEqual({ '--fg': '#777' })
+    expect(read(`${R}{--x:1} @media print{.z\\{${R}{--x:2}} ${R}{--y:2}`)).toEqual({
+      '--x': '1',
+      '--y': '2',
+    })
+  })
+
+  test('an unclosed string ends at a newline, as in CSS, so it cannot swallow the closing brace', () => {
+    const css = `@media print{${R}{content:"oops\n;--x:2}} ${R}{--x:1}`
+    expect(read(css)).toEqual({ '--x': '1' })
+    expect(read(`${R}{--s:"a\n;--x:3}`)).toEqual({ '--s': '"a', '--x': '3' })
+  })
+
   test('an unclosed block or comment reads nothing from it and does not throw', () => {
     expect(read(`${R}{--x:1} ${R}{--x:2`)).toEqual({ '--x': '1' })
     expect(read(`${R}{--x:1} /* ${R}{--x:2}`)).toEqual({ '--x': '1' })
@@ -98,8 +113,24 @@ const atName = fc.constantFrom(
 )
 const ident = fc.stringMatching(/^[a-z][a-z0-9-]{0,8}$/)
 const quoted = fc.string({ maxLength: 8 }).map((s) => `"${s.replace(/["\\\n\r\f]/g, '')}"`)
-const leakDecl = fc.tuple(ident, fc.oneof(ident, quoted)).map(([n, v]) => `--leak-${n}:${v};`)
-const innerRule = fc.array(leakDecl, { maxLength: 4 }).map((ds) => `${R}{${ds.join('')}}`)
+// Escapes (`\}` `\{` `\;`) and bad strings (an unclosed string ended by a newline) are where a
+// naive reader loses count of the braces; a browser never does.
+const escaped = fc.constantFrom('\\}', '\\{', '\\;', '\\\\', '\\"')
+const badString = ident.map((t) => `"${t}\n`)
+const leakValue = fc.oneof(
+  ident,
+  quoted,
+  escaped.map((e) => `a${e}b`),
+  badString,
+)
+const leakDecl = fc.tuple(ident, leakValue).map(([n, v]) => `--leak-${n}:${v};`)
+const selectorPrefix = fc.oneof(
+  fc.constant(''),
+  escaped.map((e) => `.z${e}`),
+)
+const innerRule = fc
+  .tuple(selectorPrefix, fc.array(leakDecl, { maxLength: 4 }))
+  .map(([prefix, ds]) => `${prefix}${R}{${ds.join('')}}`)
 const atBody: fc.Arbitrary<string> = fc.letrec<{ body: string }>((tie) => ({
   body: fc.oneof(
     { depthSize: 'small' },

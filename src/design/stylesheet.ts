@@ -10,6 +10,7 @@
  * [data-sv-design="crisp"][data-sv-theme="dark"] { color-scheme: dark; … }
  * :where(:root[data-sv-theme="light"]) { color-scheme: light; background-color: <bg> }   (the page)
  * :where(:root[data-sv-theme="dark"]) { color-scheme: dark; background-color: <bg> }
+ * :where([data-sv-design="crisp"] [data-sv-part="tooltip"]) { … }   (fallback parts, see fallback-styles.ts)
  * (font faces) (the design's stylesheet) (overrides from <DesignProvider overrides>)
  * ```
  *
@@ -27,6 +28,7 @@
  */
 import { resolveVars } from './color.ts'
 import { type Design, safeOverrides } from './define-design.ts'
+import { fallbackPartRules } from './fallback-styles.ts'
 import {
   COLOR_TOKENS,
   chartVar,
@@ -115,6 +117,12 @@ export function designSelector(design: Design): string {
 export interface StylesheetOptions {
   /** Public override values for this app (invalid values are dropped). */
   readonly overrides?: PublicOverrides
+  /**
+   * Emit the document's theme rule (`color-scheme` and the `bg` token on `:root[data-sv-theme]`).
+   * Default `true`. Pass `false` when the admin is embedded in a page of the app's own, so the
+   * page's own background is never touched (`<DesignProvider documentTheme={false}>` does this).
+   */
+  readonly documentTheme?: boolean
 }
 
 /**
@@ -135,8 +143,13 @@ export function designStylesheet(design: Design, options: StylesheetOptions = {}
     `${root} [data-sv-density="compact"]{${decl('--sv-density-step', COMPACT_STEP)}}`,
     `${root}[data-sv-theme="light"]{${themeDeclarations(design, 'light')}}`,
     `${root}[data-sv-theme="dark"]{${themeDeclarations(design, 'dark')}}`,
-    `:where(:root[data-sv-theme="light"]){${documentDeclarations(design, 'light')}}`,
-    `:where(:root[data-sv-theme="dark"]){${documentDeclarations(design, 'dark')}}`,
+    ...(options.documentTheme === false
+      ? []
+      : [
+          `:where(:root[data-sv-theme="light"]){${documentDeclarations(design, 'light')}}`,
+          `:where(:root[data-sv-theme="dark"]){${documentDeclarations(design, 'dark')}}`,
+        ]),
+    fallbackPartRules(root),
     design.fonts.faces ?? '',
     design.stylesheet,
   ]
@@ -226,20 +239,36 @@ interface PlainRule {
   readonly body: string
 }
 
+/** A newline as CSS counts it: it ends an unclosed string (CSS Syntax 3, "bad string"). */
+const isNewline = (ch: string): boolean => ch === '\n' || ch === '\r' || ch === '\f'
+
 /**
- * Walk `css` one character at a time with comments removed and strings kept whole: `onChar`
- * receives every character outside comments, with `quoted` true inside a string (quotes included).
+ * Walk `css` one character at a time with comments removed: `onChar` receives every character
+ * outside comments, with `literal` true when it can't be structure: inside a string (quotes
+ * included) or escaped. As in CSS:
+ * - a backslash and the character after it are always literal, inside a string or not, so
+ *   `.z\}` is part of a selector and never closes a block;
+ * - an unescaped newline ends an unclosed string, so one bad string can't swallow the rest of the
+ *   stylesheet (the newline itself is ordinary whitespace).
  */
-function scan(css: string, onChar: (ch: string, quoted: boolean) => void): void {
+function scan(css: string, onChar: (ch: string, literal: boolean) => void): void {
   let quote: string | undefined
   for (let i = 0; i < css.length; i += 1) {
     const ch = css.charAt(i)
-    if (quote !== undefined) {
+    if (ch === '\\') {
       onChar(ch, true)
-      if (ch === '\\' && i + 1 < css.length) {
+      if (i + 1 < css.length) {
         i += 1
         onChar(css.charAt(i), true)
-      } else if (ch === quote) quote = undefined
+      }
+    } else if (quote !== undefined) {
+      if (isNewline(ch)) {
+        quote = undefined
+        onChar(ch, false)
+      } else {
+        onChar(ch, true)
+        if (ch === quote) quote = undefined
+      }
     } else if (ch === '/' && css.charAt(i + 1) === '*') {
       const close = css.indexOf('*/', i + 2)
       i = close < 0 ? css.length : close + 1
@@ -257,9 +286,9 @@ function topLevelRules(css: string): PlainRule[] {
   let prelude = ''
   let body = ''
   let skipping = false
-  scan(css, (ch, quoted) => {
+  scan(css, (ch, literal) => {
     if (depth === 0) {
-      if (quoted) prelude += ch
+      if (literal) prelude += ch
       else if (ch === '{') {
         depth = 1
         skipping = prelude.trim().startsWith('@')
@@ -269,8 +298,8 @@ function topLevelRules(css: string): PlainRule[] {
       else prelude += ch
       return
     }
-    if (!quoted && ch === '{') depth += 1
-    else if (!quoted && ch === '}') depth -= 1
+    if (!literal && ch === '{') depth += 1
+    else if (!literal && ch === '}') depth -= 1
     if (depth > 0) body += ch
     else {
       if (!skipping) rules.push({ prelude: prelude.trim(), body })
@@ -285,19 +314,19 @@ function blockDeclarations(body: string): string[] {
   const declarations: string[] = []
   let depth = 0
   let current = ''
-  scan(body, (ch, quoted) => {
-    if (!quoted && ch === '{') {
+  scan(body, (ch, literal) => {
+    if (!literal && ch === '{') {
       depth += 1
       current = '' // what came before a nested block was its selector, not a declaration
       return
     }
-    if (!quoted && ch === '}') {
+    if (!literal && ch === '}') {
       depth = Math.max(0, depth - 1)
       current = ''
       return
     }
     if (depth > 0) return
-    if (!quoted && ch === ';') {
+    if (!literal && ch === ';') {
       declarations.push(current)
       current = ''
     } else current += ch

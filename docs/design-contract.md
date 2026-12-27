@@ -166,7 +166,7 @@ Every slot is a function component. Its props are typed in `@strutvane/ui/design
 | `Chip` | `children`, `remove` | an active filter with its remove button |
 | `Skeleton` | `lines` | decorative loading lines |
 | `Icon` | `name` (Tabler names), `size` | a decorative SVG with `aria-hidden`, or nothing |
-| `Tooltip` *(optional)* | `open`, `tooltipProps`, `children` | the bubble only, while `open` (render nothing otherwise); spread `tooltipProps` on it. The behaviour places it inside `[data-sv-part="tooltip-anchor"]` (make that `position: relative` and position the bubble against it), opens it on keyboard focus and after a short hover, keeps it open while the pointer is over the anchor or the bubble, and closes it on Escape, blur and pointer leave (WCAG 1.4.13). The trigger's accessible name already holds the text, so the bubble is `aria-hidden`: it only shows the text to sighted people. Without this slot the plain design's tooltip is used |
+| `Tooltip` *(optional)* | `open`, `tooltipProps`, `children` | the bubble only, while `open` (render nothing otherwise); spread `tooltipProps` on it. The behaviour places it inside `[data-sv-part="tooltip-anchor"]` (make that `position: relative` and position the bubble against it), opens it on keyboard focus and after a short hover, keeps it open while the pointer is over the anchor or the bubble, and closes it on Escape, blur and pointer leave (WCAG 1.4.13). The trigger's accessible name already holds the text, so the bubble is `aria-hidden`: it only shows the text to sighted people. Without this slot the plain design's bubble is used, and the generated stylesheet gives it (and the anchor) neutral token-coloured rules under `:where()`, so it is styled under any design and any rule of yours wins |
 | `Empty`, `NotFound`, `Forbidden`, `Error` | `className` | decorative pictures, token colours only |
 
 **How the contract grows:** a slot added after designs have shipped is always *optional*
@@ -207,7 +207,7 @@ Besides your slots' own classes, style these hooks the behaviour renders:
 | `[data-sv-align="end"]` | numeric list columns (`integer`, `bigInteger`, `float`, `decimal`, `money`, `percent`: the behaviour's one numeric set) on the `th` and every `td`: right-align them and use `font-variant-numeric: tabular-nums`, so digits line up |
 | `cell-value` | a `<span>` around every list cell's content. Cells don't wrap (`white-space: nowrap`), so a very long value makes a very wide column; to truncate, give it `display: block; overflow: hidden; text-overflow: ellipsis; max-width: …` (a `max-width` on a `td` is ignored in table layout). The full value stays in the DOM (screen readers read all of it, the record page shows all of it), and when a pointer rests on a cut-off value the behaviour sets its `title` to the full text |
 | `details > div[data-sv-type]` | each record field carries its field type too |
-| `drawer-close` | the drawer's close button (`closeNav` of the `Shell` slot); keep it at least 44 × 44 px |
+| `drawer-close` | the drawer's close button (`closeNav` of the `Shell` slot): `icon="x"` and the word "Close" (its name is "Close menu"); keep it at least 44 × 44 px |
 | `tooltip-anchor` | wraps a control that has a `Tooltip`; positioned box for the bubble |
 | `select-button` | in browsers with customizable `<select>` (`appearance: base-select`), every single-choice `Select` gets `<button data-sv-part="select-button"><selectedcontent></selectedcontent></button>` as its first child, so a design can style the closed select (for example end a long choice with an ellipsis: `select-button { min-width: 0 } selectedcontent { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }`). Elsewhere nothing is added |
 | `mark`, `kbd`, `main` | highlights, key hints, the main area |
@@ -217,13 +217,17 @@ Besides your slots' own classes, style these hooks the behaviour renders:
 app's own `html { background }` wins), and `<DesignProvider>` keeps `data-sv-theme` on `<html>` in
 step with the theme on screen. So the page scrollbar and the overscroll area are dark in dark mode
 without a rule of yours outside the root. An app that embeds the admin inside a page of its own
-passes `<DesignProvider documentTheme={false}>`, and `<html>` is left alone.
+passes `<DesignProvider documentTheme={false}>` (or `designStylesheet(design, { documentTheme:
+false })` when it serves the CSS as a file): the `:root` rule is then not written at all, and
+`<html>` is left alone. Only the outermost provider ever does this; a nested `<DesignProvider>`
+(a preview of another design) never touches the document.
 
 **Sticky table header.** The `Table` scroll box must scroll sideways (wide tables), and a box with
 `overflow-x: auto` is a scroll container on both axes, so a `position: sticky` header sticks to that
 box, never to the page. The behaviour's choice is the one data grids make: the scroll box is the
-list's **viewport**. It already is for long lists (the virtualizer scrolls this box, not the
-page), it is a focusable, labelled region, so it scrolls with the keyboard, and the real `<thead>`
+list's **viewport**. It is a focusable, labelled region, so it scrolls with the keyboard; the
+list's virtualizer (above 100 rows) scrolls it, which works only when your design bounds its height
+as below (otherwise the box grows with the rows and the page scrolls instead); and the real `<thead>`
 stays the one header (no copied header row for screen readers to read twice, no JavaScript keeping
 column widths in step). For a header that stays visible:
 

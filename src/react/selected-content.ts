@@ -10,7 +10,7 @@
  *
  * @module
  */
-import { type ComponentType, createElement, type ReactElement } from 'react'
+import { type ComponentType, createElement, type ReactElement, useSyncExternalStore } from 'react'
 import type { SelectProps } from '../design/slots.ts'
 
 /**
@@ -31,6 +31,19 @@ export function supportsSelectedContent(): boolean {
   )
 }
 
+/** Browser support never changes while a page is open: nothing to subscribe to. */
+const noSubscription = (): (() => void) => () => {}
+
+/**
+ * {@link supportsSelectedContent} as React reads it: always `false` on the server AND during
+ * hydration (the server snapshot), the real answer afterwards. So the server and the first client
+ * render produce the same markup (no hydration mismatch), and a client-only render gets the real
+ * answer at once, without an extra render.
+ */
+function useSelectedContentSupport(): boolean {
+  return useSyncExternalStore(noSubscription, supportsSelectedContent, () => false)
+}
+
 /** The first child: `type="button"`, so it can never submit a form. */
 function SelectButton(): ReactElement {
   return createElement(
@@ -40,11 +53,15 @@ function SelectButton(): ReactElement {
   )
 }
 
+/** One wrapper per `Select` component, whoever asks: a new wrapper would remount every select. */
+const wrappers = new WeakMap<ComponentType<SelectProps>, ComponentType<SelectProps>>()
+
 /**
  * Wrap a `Select` skin so every single-choice select gets the `<button><selectedcontent>` first
  * child where the browser supports it. Multiple and list-box selects (`multiple`, `size > 1`) are
- * never drop-downs, so they are left alone. Call it once per skin and keep the result (a new
- * wrapper per render would remount every select).
+ * never drop-downs, so they are left alone. The same `Select` always gets the same wrapper
+ * (cached per component), so selects keep their identity even when a design's skin object is
+ * rebuilt.
  *
  * @example
  * const Select = withSelectedContent(design.skins.Select)
@@ -52,12 +69,16 @@ function SelectButton(): ReactElement {
 export function withSelectedContent(
   Select: ComponentType<SelectProps>,
 ): ComponentType<SelectProps> {
+  const cached = wrappers.get(Select)
+  if (cached) return cached
   function SelectWithContent(props: SelectProps): ReactElement {
+    const supported = useSelectedContentSupport()
     const listBox = props.multiple === true || (props.size ?? 1) > 1
-    if (listBox || !supportsSelectedContent()) return createElement(Select, props)
+    if (listBox || !supported) return createElement(Select, props)
     const { children, ...rest } = props
     // As separate children (not one new array), so the options keep their keys and identities.
     return createElement(Select, rest, createElement(SelectButton), children)
   }
+  wrappers.set(Select, SelectWithContent)
   return SelectWithContent
 }

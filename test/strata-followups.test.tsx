@@ -8,6 +8,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { useId } from 'react'
+import { hydrateRoot } from 'react-dom/client'
+import { renderToString } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { DesignProvider } from '../src/design/DesignProvider.tsx'
 import { type Design, defineDesign, validateDesign } from '../src/design/define-design.ts'
@@ -24,8 +26,8 @@ import { BackButton } from '../src/react/PageHeading.tsx'
 import { ResourceDetail } from '../src/react/ResourceDetail.tsx'
 import { ResourceList } from '../src/react/ResourceList.tsx'
 import { StrutvaneApp } from '../src/react/StrutvaneApp.tsx'
-import { supportsSelectedContent } from '../src/react/selected-content.ts'
-import { TOOLTIP_DELAY_MS, WithTooltip } from '../src/react/WithTooltip.tsx'
+import { supportsSelectedContent, withSelectedContent } from '../src/react/selected-content.ts'
+import { TOOLTIP_CLOSE_GRACE_MS, TOOLTIP_DELAY_MS, WithTooltip } from '../src/react/WithTooltip.tsx'
 import { createReferenceApi } from '../src/testing/reference-api.ts'
 import { invoiceResource } from './fixtures/manifest.ts'
 import { axeViolations, renderWithUI, showing } from './helpers.tsx'
@@ -65,10 +67,31 @@ describe('1. the document follows the theme (scrollbar, overscroll)', () => {
     expect(document.documentElement).not.toHaveAttribute('data-sv-theme')
   })
 
-  test('documentTheme={false} (an embedded admin) leaves <html> alone', () => {
-    render(
-      <DesignProvider design={plain} theme="dark" injectStyles={false} documentTheme={false} />,
+  test('documentTheme={false} (an embedded admin) leaves <html> alone and writes no :root rule', () => {
+    const { container } = render(
+      <DesignProvider design={plain} theme="dark" documentTheme={false} />,
     )
+    expect(document.documentElement).not.toHaveAttribute('data-sv-theme')
+    expect(container.querySelector('style')?.textContent).not.toContain(':root[data-sv-theme')
+    expect(designStylesheet(plain, { documentTheme: false })).not.toContain(':root[data-sv-theme')
+    expect(designStylesheet(plain)).toContain(':root[data-sv-theme')
+  })
+
+  test('nested providers: only the outermost owns <html>, in any mount and unmount order', () => {
+    const other = defineDesign({ ...plain, name: 'inner', stylesheet: '' })
+    const tree = (inner: boolean) => (
+      <DesignProvider design={plain} theme="dark">
+        {inner ? <DesignProvider design={other} theme="light" /> : null}
+      </DesignProvider>
+    )
+    const view = render(tree(true))
+    expect(document.documentElement).toHaveAttribute('data-sv-theme', 'dark')
+    const styles = [...view.container.querySelectorAll('style')]
+    const innerCss = styles.find((st) => st.getAttribute('data-sv-design-styles') === 'inner')
+    expect(innerCss?.textContent).not.toContain(':root[data-sv-theme')
+    view.rerender(tree(false)) // the inner one unmounts first
+    expect(document.documentElement).toHaveAttribute('data-sv-theme', 'dark')
+    view.unmount()
     expect(document.documentElement).not.toHaveAttribute('data-sv-theme')
   })
 })
@@ -283,6 +306,7 @@ describe('5. the Tooltip slot replaces the native title of the Back button', () 
     act(() => vi.advanceTimersByTime(1))
     expect(bubble()).toHaveTextContent(BACK)
     fireEvent.pointerLeave(anchor, { pointerType: 'mouse' })
+    act(() => vi.advanceTimersByTime(TOOLTIP_CLOSE_GRACE_MS))
     expect(bubble()).toBeNull()
     fireEvent.pointerEnter(anchor, { pointerType: 'touch' })
     act(() => vi.advanceTimersByTime(TOOLTIP_DELAY_MS * 2))
@@ -297,6 +321,44 @@ describe('5. the Tooltip slot replaces the native title of the Back button', () 
     expect(bubble()).not.toBeNull()
     fireEvent.pointerDown(anchor, { pointerType: 'pen' })
     expect(bubble()).toBeNull()
+  })
+
+  test('hoverable: crossing the gap to the bubble within the grace period keeps it open', () => {
+    vi.useFakeTimers()
+    const { container } = renderBack()
+    const anchor = container.querySelector<HTMLElement>('[data-sv-part="tooltip-anchor"]')
+    if (!anchor) throw new Error('no anchor')
+    const bubble = () => container.querySelector<HTMLElement>('[data-sv-part="tooltip"]')
+    fireEvent.pointerEnter(anchor, { pointerType: 'mouse' })
+    act(() => vi.advanceTimersByTime(TOOLTIP_DELAY_MS))
+    fireEvent.pointerLeave(anchor, { pointerType: 'mouse' }) // into the 4 px gap
+    act(() => vi.advanceTimersByTime(TOOLTIP_CLOSE_GRACE_MS - 1))
+    expect(bubble()).not.toBeNull()
+    fireEvent.pointerEnter(anchor, { pointerType: 'mouse' }) // onto the bubble (inside the anchor)
+    act(() => vi.advanceTimersByTime(TOOLTIP_CLOSE_GRACE_MS * 5))
+    expect(bubble()).toHaveTextContent(BACK)
+  })
+
+  test('dismissible: Escape closes a hover-opened bubble wherever focus is, and does nothing else', () => {
+    vi.useFakeTimers()
+    const outer = vi.fn()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') outer()
+    }
+    document.addEventListener('keydown', onKey)
+    const { container } = renderBack()
+    const anchor = container.querySelector<HTMLElement>('[data-sv-part="tooltip-anchor"]')
+    if (!anchor) throw new Error('no anchor')
+    fireEvent.pointerEnter(anchor, { pointerType: 'mouse' })
+    act(() => vi.advanceTimersByTime(TOOLTIP_DELAY_MS))
+    expect(container.querySelector('[data-sv-part="tooltip"]')).not.toBeNull()
+    expect(document.activeElement).toBe(document.body) // focus is not on the control
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(container.querySelector('[data-sv-part="tooltip"]')).toBeNull()
+    expect(outer).not.toHaveBeenCalled()
+    fireEvent.keyDown(document.body, { key: 'Escape' }) // closed: the listener is gone
+    expect(outer).toHaveBeenCalledTimes(1)
+    document.removeEventListener('keydown', onKey)
   })
 
   test('unmounting during the hover delay leaves no timer behind', () => {
@@ -333,6 +395,30 @@ describe('5. the Tooltip slot replaces the native title of the Back button', () 
     await user.tab()
     await user.tab()
     expect(view.container.querySelector('em.acme-tip')).toHaveTextContent(BACK)
+  })
+
+  test('the fallback bubble is styled under a design that is not plain (fallback rules in every stylesheet)', async () => {
+    const { Tooltip: _drop, ...noTooltip } = plain.skins
+    const other = defineDesign({ ...plain, name: 'acme', skins: noTooltip, stylesheet: '' })
+    const css = designStylesheet(other)
+    expect(css).toContain(
+      ':where([data-sv-design="acme"] [data-sv-part="tooltip-anchor"]){position:relative;display:inline-flex}',
+    )
+    expect(css).toContain(
+      ':where([data-sv-design="acme"] [data-sv-part="tooltip"]){position:absolute;',
+    )
+    // The plain stylesheet no longer carries its own copy (one source for the fallback look).
+    expect(PLAIN_STYLESHEET).not.toContain('tooltip')
+    const user = userEvent.setup()
+    const { container } = renderWithUI(
+      <DesignProvider design={other} theme="light">
+        <BackButton parent={{ to: '/posts', label: 'Posts' }} />
+      </DesignProvider>,
+    )
+    await user.tab()
+    const bubble = container.querySelector<HTMLElement>('[data-sv-part="tooltip"]')
+    expect(bubble).toHaveTextContent(BACK)
+    expect(getComputedStyle(bubble as HTMLElement).position).toBe('absolute')
   })
 
   test('every optional skin has a plain fallback, and the plain design itself provides it', () => {
@@ -395,6 +481,8 @@ describe('7. the drawer has its own labelled close button', () => {
     const close = container.querySelector<HTMLButtonElement>('[data-sv-part="drawer-close"]')
     if (!close) throw new Error('no drawer close button')
     expect(close).toHaveAccessibleName('Close menu')
+    // The word, never a "×" glyph next to a drawn x icon (two crosses).
+    expect(close).toHaveTextContent(/^Close$/)
     expect(close).toHaveAttribute('type', 'button')
     // Inside the drawer, before the sidebar's navigation.
     const nav = screen.getByRole('navigation', { name: 'Main navigation' })
@@ -467,6 +555,31 @@ describe('9. the select gets <button><selectedcontent> where the browser support
     const other = errors.mock.calls.filter((c) => !String(c[0]).includes('is unrecognized'))
     expect(other).toEqual([])
     errors.mockRestore()
+  })
+
+  test('one wrapper per Select component, even when the skins object is rebuilt (no remounts)', () => {
+    expect(withSelectedContent(plain.skins.Select)).toBe(withSelectedContent(plain.skins.Select))
+    expect(activeSkinsOf({ ...plain.skins }).Select).toBe(activeSkinsOf(plain.skins).Select)
+  })
+
+  test('server rendering and hydration never add it, so the markup matches; the client adds it after', async () => {
+    global.HTMLSelectedContentElement = class {}
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const html = renderToString(<Choice />)
+    expect(html).not.toContain('<button')
+    const host = document.createElement('div')
+    host.innerHTML = html
+    document.body.append(host)
+    await act(async () => {
+      hydrateRoot(host, <Choice />)
+    })
+    const mismatches = errors.mock.calls.filter((c) => /hydrat/i.test(String(c[0])))
+    expect(mismatches).toEqual([])
+    await waitFor(() =>
+      expect(host.querySelector('select')?.firstElementChild?.tagName).toBe('BUTTON'),
+    )
+    errors.mockRestore()
+    host.remove()
   })
 
   test('multiple and list-box selects are never drop-downs: left alone', () => {

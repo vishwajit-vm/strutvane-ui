@@ -20,6 +20,15 @@ Patch changeset `strata-followups.md`; not versioned (the coordinator runs `chan
    `test/design/custom-properties.test.ts` covers the class + a fast-check property.
 9. `selected-content.ts`: `<button><selectedcontent>` first child of single-choice selects where supported.
 
+## Review fixes (ui#21 independent review, 9 items, each with a test)
+1. Fallback Tooltip styled under every design: `src/design/fallback-styles.ts`, written by `designStylesheet()` under `:where()`;
+   plain's own copy removed. 2. Scanner: backslash + next char literal everywhere, a newline ends a bad string (examples +
+   property). 3. Tooltip: Escape via a document capture listener while open; 100 ms close grace. 4. Only the outermost
+   `<DesignProvider>` owns `<html>` (and writes the `:root` rule). 5. Select wrapper cached per `Select` component.
+   6. `<selectedcontent>` via `useSyncExternalStore` (server/hydration snapshot `false`). 7. `documentTheme: false`
+   drops the `:root` rule (`StylesheetOptions.documentTheme`), changeset says so. 8. Contract: the virtualizer scrolls the
+   box only when the design bounds it. 9. Drawer close: the word "Close" instead of a "×" glyph.
+
 ## Results (2026-12-27, agent-reported)
 - ui gate at 427ca89: 3x green in a row, 1,107 passed each, coverage 97.14 / 92.9 / 97.2 / 98.48. (One earlier
   run died on "Timeout waiting for worker to respond", vitest workers not starting under machine load, with 0 test
