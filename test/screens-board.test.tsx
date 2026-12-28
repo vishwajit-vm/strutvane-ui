@@ -582,3 +582,140 @@ describe('resource-board: hostile data', () => {
     expect(listCalls(server)).toEqual([])
   })
 })
+
+describe('resource-board: retries and in-flight moves', () => {
+  it('Try again resends the same bodies, row keys and idempotency keys from the failed step', async () => {
+    const server = viewServer()
+    server.deals = makeDeals(3, ['lead', 'qualified', 'won']).map((d) =>
+      d.stage === 'won' ? { ...d, position: Number(d.id.at(-1)) } : d,
+    )
+    const attempts: { path: string; body: unknown; key: string | undefined }[] = []
+    let failSecond = true
+    server.respond = (url, method, body, headers) => {
+      if (method !== 'PATCH') return undefined
+      attempts.push({ path: url.pathname, body, key: headers['idempotency-key'] })
+      if (attempts.length === 2 && failSecond) {
+        failSecond = false
+        return problem(503, 'service_unavailable')
+      }
+      return undefined
+    }
+    app(server)
+    await ready()
+    card('lead deal 1').focus()
+    await userEvent.setup().keyboard(' {ArrowRight}{ArrowRight}{ArrowDown} ')
+    const retry = await screen.findByRole('button', { name: 'Try again' }, { timeout: 3000 })
+    await userEvent.setup().click(retry)
+    await waitFor(() => expect(attempts).toHaveLength(4))
+    // Step 2 again (same row, body and key), then step 3; step 1 is never sent twice.
+    expect(attempts[2]).toEqual(attempts[1])
+    expect(attempts.filter((a) => a.path === '/api/deals/d-lead-1')).toHaveLength(1)
+    expect(new Set(attempts.map((a) => a.key)).size).toBe(3)
+    await waitFor(() => expect(titlesIn('Won')).toContain('lead deal 1'))
+  })
+
+  it('a 429 does not reload at once; the lanes reload after Retry-After', async () => {
+    const server = viewServer()
+    server.respond = (_url, method) =>
+      method === 'PATCH' ? problem(429, 'too_many_requests', {}, { 'retry-after': '1' }) : undefined
+    app(server)
+    await ready()
+    card('lead deal 1').focus()
+    await userEvent.setup().keyboard(' {ArrowRight} ')
+    await waitFor(() => expect(notice()).toContain('try again in 1 second'))
+    await new Promise((r) => setTimeout(r, 300))
+    expect(listCalls(server)).toHaveLength(3)
+    await waitFor(() => expect(listCalls(server)).toHaveLength(5), { timeout: 2500 })
+  })
+
+  it('a lane refused with 429 offers Retry only after Retry-After', async () => {
+    const server = viewServer()
+    let throttle = true
+    server.respond = (url) =>
+      url.pathname === '/api/deals' &&
+      url.searchParams.get('filter[stage][eq]') === 'won' &&
+      throttle
+        ? problem(429, 'too_many_requests', {}, { 'retry-after': '1' })
+        : undefined
+    app(server)
+    const alert = await within(await waitFor(() => lane('Won'))).findByRole(
+      'alert',
+      {},
+      { timeout: 3000 },
+    )
+    expect(within(alert).queryByRole('button', { name: 'Retry' })).toBeNull()
+    const retry = await within(alert).findByRole('button', { name: 'Retry' }, { timeout: 2500 })
+    throttle = false
+    await userEvent.setup().click(retry)
+    await waitFor(() => expect(screen.getByText('won deal 1')).toBeInTheDocument())
+  })
+
+  it('a drop that would shift a card with its own move in flight is refused', async () => {
+    const server = viewServer()
+    server.deals = makeDeals(3, ['lead', 'qualified', 'won']).map((d) =>
+      d.stage === 'won' ? { ...d, position: Number(d.id.at(-1)) } : d,
+    )
+    let release: (() => void) | undefined
+    server.respond = (url, method) =>
+      method === 'PATCH' && url.pathname === '/api/deals/d-won-1'
+        ? new Promise<Response>((resolve) => {
+            release = () => resolve(json({ data: { id: 'd-won-1', stage: 'won', position: 3 } }))
+          })
+        : undefined
+    app(server)
+    await ready()
+    const user = userEvent.setup()
+    // won deal 1 moves between 2 and 3: it takes 3 and shifts won deal 3 to 4 (held while out).
+    card('won deal 1').focus()
+    await user.keyboard(' {ArrowDown} ')
+    await waitFor(() => expect(release).toBeDefined())
+    // Dropping lead deal 1 between won deal 1 (3) and won deal 3 (4) would shift won deal 3 again.
+    card('lead deal 1').focus()
+    await user.keyboard(' {ArrowRight}{ArrowRight}{ArrowDown}{ArrowDown} ')
+    await waitFor(() => expect(notice()).toContain('lead deal 1 could not be moved'))
+    expect(server.calls.some((c) => c.startsWith('PATCH /api/deals/d-lead-1'))).toBe(false)
+    await act(async () => release?.())
+    await waitFor(() => expect(server.calls.filter((c) => c.startsWith('PATCH'))).toHaveLength(2))
+  })
+
+  it('a board that goes away mid-move sends no further steps', async () => {
+    const server = viewServer()
+    server.deals = makeDeals(3, ['lead', 'qualified', 'won']).map((d) =>
+      d.stage === 'won' ? { ...d, position: Number(d.id.at(-1)) } : d,
+    )
+    let release: (() => void) | undefined
+    server.respond = (_url, method) =>
+      method === 'PATCH'
+        ? new Promise<Response>((resolve) => {
+            release = () => resolve(json({ data: { id: 'd-lead-1', stage: 'won', position: 2 } }))
+          })
+        : undefined
+    const { unmount } = app(server)
+    await ready()
+    card('lead deal 1').focus()
+    await userEvent.setup().keyboard(' {ArrowRight}{ArrowRight}{ArrowDown} ')
+    await waitFor(() => expect(release).toBeDefined())
+    unmount()
+    await act(async () => release?.())
+    await new Promise((r) => setTimeout(r, 50))
+    expect(server.calls.filter((c) => c.startsWith('PATCH'))).toHaveLength(1)
+  })
+
+  it('a lane label key outside the add-on catalog never borrows an app message', async () => {
+    const server = viewServer()
+    server.manifest = viewManifest({
+      screens: [
+        {
+          ...boardEntry,
+          lanes: [
+            { value: 'lead', label: { key: 'ui.screen.retry', fallback: 'Lead' } },
+            { value: 'won', label: 'Won' },
+          ],
+        },
+      ],
+    })
+    app(server)
+    await waitFor(() => expect(lane('Lead')).toBeInTheDocument(), { timeout: 3000 })
+    expect(lane('Won')).toBeInTheDocument()
+  })
+})

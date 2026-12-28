@@ -231,6 +231,7 @@ describe('board and calendar screens (RFC-0037)', () => {
         | 'not_sortable'
         | 'not_enum'
         | 'unknown_lane'
+        | 'wrong_type'
       >()
     expectTypeOf<import('../src/core/index.ts').ListViewsConfig>().toEqualTypeOf<
       Readonly<Record<string, readonly string[]>>

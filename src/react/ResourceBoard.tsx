@@ -37,11 +37,12 @@ import {
   useRef,
   useState,
 } from 'react'
+import { createIdempotencyKey } from '../core/ids.ts'
 import { isApiProblemError } from '../core/problems.ts'
 import { extrasOf, maxPerPage, recordKey } from '../core/resource-extensions.ts'
 import { checkResourceView } from '../core/resource-views/entry.ts'
 import { type BoardDragState, boardKey, IDLE } from '../core/resource-views/keyboard.ts'
-import { boardMoveBody, sendMove } from '../core/resource-views/moves.ts'
+import { boardMoveBody, type MoveBody, sendMove } from '../core/resource-views/moves.ts'
 import { planBoardMove } from '../core/resource-views/positions.ts'
 import {
   canLoadPage,
@@ -72,6 +73,8 @@ import {
   MoveNotice,
   NotAvailable,
   ResourceViewFrame,
+  RetryButton,
+  readWaitSeconds,
   rowTitle,
   useAnnouncer,
   useMoveFailure,
@@ -108,6 +111,14 @@ export function ResourceBoard(props: ResourceBoardProps): ReactElement {
   )
 }
 
+/** One request of a move: the row, its route key, the body and its own idempotency key. */
+interface MoveStep {
+  readonly id: string
+  readonly key: string
+  readonly body: MoveBody
+  readonly idempotencyKey: string
+}
+
 /** Loading state of one lane. */
 interface LaneMeta {
   readonly status: 'loading' | 'ready' | 'error'
@@ -116,6 +127,8 @@ interface LaneMeta {
   readonly hasMore: boolean
   readonly total?: number
   readonly problem?: Problem
+  /** Seconds before Retry is offered (a 429's `Retry-After`). */
+  readonly waitSeconds?: number
 }
 
 const FRESH: LaneMeta = Object.freeze({ status: 'loading', page: 0, hasMore: false })
@@ -192,10 +205,22 @@ function Board(props: BoardProps): ReactElement {
   const focusAfter = useRef<string | undefined>(undefined)
   const limiter = useRef(createLimiter(MAX_CONCURRENT_LANES))
   const aborter = useRef<AbortController | undefined>(undefined)
+  // Rows with a write in flight (moving or shifted): one move per card (RFC-0037 §5.3).
+  const moving = useRef(new Set<string>())
+  // Aborted when the board goes away, so a multi-step move stops between steps (sign-out, another
+  // actor or tenant: the board is keyed by them).
+  const sending = useRef<AbortController | undefined>(undefined)
+  useEffect(() => {
+    const controller = new AbortController()
+    sending.current = controller
+    return () => controller.abort()
+  }, [])
 
   const laneLabel = useCallback(
     (lane: BoardLane): string =>
-      lane.labelKey !== undefined && Object.hasOwn(registry.messages, lane.labelKey)
+      // Only the add-on's own catalog keys: an entry can't borrow another message of the app.
+      lane.labelKey?.startsWith('resource-views.') === true &&
+      Object.hasOwn(registry.messages, lane.labelKey)
         ? t(lane.labelKey)
         : lane.label,
     [registry.messages, t],
@@ -240,10 +265,12 @@ function Board(props: BoardProps): ReactElement {
         const problem = isApiProblemError(error) ? error.problem : undefined
         if (problem?.status === 401) reauth()
         if (problem?.status === 403 || problem?.status === 404) setDenied(true)
+        const waitSeconds = readWaitSeconds(error)
         updateMeta(lane, {
           ...before,
           status: 'error',
           ...(problem !== undefined ? { problem } : {}),
+          ...(waitSeconds !== undefined ? { waitSeconds } : {}),
         })
       }
     },
@@ -284,11 +311,111 @@ function Board(props: BoardProps): ReactElement {
     setFailure(retry === undefined ? { failure: next } : { failure: next, retry })
   }
 
-  /** Perform a drop: plan, show it at once, send the updates one by one, settle. */
-  const performMove = async (
+  /**
+   * Send planned steps one after another, each with its own idempotency key, and stop at the
+   * first failure (never a compensating write). Returns the step that failed and its error, or the
+   * moving row's confirmed copy. Stops quietly once the board is gone (unmount, other actor).
+   */
+  const sendSteps = async (
+    steps: readonly MoveStep[],
+  ): Promise<
+    | { readonly ok: true; readonly row: ApiRecord | undefined }
+    | { readonly ok: false; readonly at: number; readonly error: unknown }
+  > => {
+    const signal = sending.current?.signal
+    let row: ApiRecord | undefined
+    for (const [at, step] of steps.entries()) {
+      if (signal?.aborted)
+        return { ok: false, at, error: new DOMException('Aborted', 'AbortError') }
+      try {
+        const answer = await sendMove({
+          api,
+          resource,
+          view: screen,
+          key: step.key,
+          body: step.body,
+          idempotencyKey: step.idempotencyKey,
+          ...(signal !== undefined ? { signal } : {}),
+        })
+        if (at === 0) row = answer
+      } catch (error) {
+        return { ok: false, at, error }
+      }
+    }
+    return { ok: true, row }
+  }
+
+  /** Reload `lanes` now, or after a 429's wait (a reload at once would spend the quota again). */
+  const reloadAfter = (failure: MoveFailure, ...lanes: string[]) => {
+    if (failure.outcome !== 'throttled' || failure.waitSeconds === undefined) {
+      markStale(...lanes)
+      return
+    }
+    const signal = sending.current?.signal
+    setTimeout(() => {
+      if (!signal?.aborted) markStale(...lanes)
+    }, failure.waitSeconds * 1000)
+  }
+
+  /**
+   * Try again after a 5xx, no answer or a 429: send EXACTLY the steps that weren't confirmed, with
+   * the same bodies, row keys and idempotency keys (never a re-planned or relative move, which
+   * could apply twice when the first attempt reached the server), then reload the lanes.
+   */
+  const retrySteps = async (
+    steps: readonly MoveStep[],
+    title: string,
+    lanes: readonly string[],
+  ): Promise<void> => {
+    if (steps.some((step) => moving.current.has(step.id))) return
+    for (const step of steps) moving.current.add(step.id)
+    setFailure(undefined)
+    try {
+      const result = await sendSteps(steps)
+      if (result.ok) {
+        markStale(...lanes)
+        return
+      }
+      if (sending.current?.signal.aborted) return
+      const next = describeFailure(result.error, title)
+      if (next.outcome === 'reauth') reauth()
+      if (result.at > 0 || next.outcome !== 'reject') reloadAfter(next, ...lanes)
+      const rest = steps.slice(result.at)
+      fail(next, next.retryable ? () => void retrySteps(rest, title, lanes) : undefined)
+    } finally {
+      for (const step of steps) moving.current.delete(step.id)
+    }
+  }
+
+  /**
+   * Perform a drop: plan, show it at once, send the updates one by one, settle. One move per card:
+   * the moving card and every card a plan shifts are held in `moving` until their requests end,
+   * and a drop that touches a held card is refused.
+   */
+  const performMove = async (id: string, toLane: string, toIndex: number): Promise<void> => {
+    if (moving.current.has(id)) return
+    moving.current.add(id)
+    const held = new Set([id])
+    try {
+      await planAndSend(id, toLane, toIndex, held)
+    } catch {
+      // A local error after the drop was shown (a stale plan the state refused): put it back.
+      update((s) => (isPending(s, id) ? rollbackBoardMove(s, id) : s))
+      fail({
+        outcome: 'reject',
+        message: t('resource-views.client.failed_generic', { title: rowTitle({}, '', id) }),
+        retryable: false,
+      })
+    } finally {
+      for (const heldId of held) moving.current.delete(heldId)
+    }
+  }
+
+  const planAndSend = async (
     id: string,
     toLane: string,
     toIndex: number,
+    held: Set<string>,
     attempt = 0,
   ): Promise<void> => {
     const current = stateRef.current
@@ -318,7 +445,7 @@ function Board(props: BoardProps): ReactElement {
       if (plan.kind === 'load-more') {
         if (attempt < 5 && canLoadPage(screen, laneMeta.page + 1, serverMax)) {
           await loadLane(toLane, laneMeta.page + 1)
-          return performMove(id, toLane, toIndex, attempt + 1)
+          return planAndSend(id, toLane, toIndex, held, attempt + 1)
         }
         fail({
           outcome: 'reject',
@@ -337,26 +464,19 @@ function Board(props: BoardProps): ReactElement {
       }
       updates = plan.updates
     }
-    // Build every body BEFORE anything is shown or sent: a body the view doesn't own throws here.
-    let sends: { readonly id: string; readonly body: ReturnType<typeof boardMoveBody> }[]
-    try {
-      const [first, ...shifted] = updates
-      sends = [
-        {
-          id,
-          body: boardMoveBody(screen, {
-            ...(laneChanged ? { lane: toLane } : {}),
-            ...(first !== undefined ? { position: first.position } : {}),
-          }),
-        },
-        ...shifted.map((u) => ({
-          id: String(u.id),
-          body: boardMoveBody(screen, { position: u.position }),
-        })),
-      ]
-    } catch (error) {
-      fail(describeFailure(error, title))
+    // A shifted card with a move of its own in flight: two writes would race on its row.
+    const shifted = updates.slice(1).map((u) => String(u.id))
+    if (shifted.some((rowId) => moving.current.has(rowId))) {
+      fail({
+        outcome: 'reject',
+        message: t('resource-views.client.failed_generic', { title }),
+        retryable: false,
+      })
       return
+    }
+    for (const rowId of shifted) {
+      moving.current.add(rowId)
+      held.add(rowId)
     }
     // Every row's key, read before the optimistic change (the shifted rows' route keys).
     const keyOf = (rowId: string): string => {
@@ -365,7 +485,30 @@ function Board(props: BoardProps): ReactElement {
         at === undefined ? undefined : own(stateRef.current.lanes, at.lane)?.[at.index]?.row
       return row === undefined ? rowId : recordKey(resource, row as ApiRecord)
     }
-    const keys = sends.map((s) => keyOf(s.id))
+    // Build every body BEFORE anything is shown or sent: a body the view doesn't own throws here.
+    let steps: MoveStep[]
+    try {
+      const [first, ...rest] = updates
+      const step = (rowId: string, body: MoveBody): MoveStep => ({
+        id: rowId,
+        key: keyOf(rowId),
+        body,
+        idempotencyKey: createIdempotencyKey(),
+      })
+      steps = [
+        step(
+          id,
+          boardMoveBody(screen, {
+            ...(laneChanged ? { lane: toLane } : {}),
+            ...(first !== undefined ? { position: first.position } : {}),
+          }),
+        ),
+        ...rest.map((u) => step(String(u.id), boardMoveBody(screen, { position: u.position }))),
+      ]
+    } catch (error) {
+      fail(describeFailure(error, title))
+      return
+    }
     update((s) =>
       applyBoardMove(s, {
         id,
@@ -377,39 +520,29 @@ function Board(props: BoardProps): ReactElement {
       }),
     )
     setFailure(undefined)
-    const count = target.length + 1
     announcer.announce(
       t('resource-views.client.dropped', {
         title,
         lane: labelOf(toLane),
         position: index + 1,
-        count,
+        count: target.length + 1,
       }),
     )
-    let confirmed: ApiRecord | undefined
-    for (const [step, send] of sends.entries()) {
-      try {
-        const row = await sendMove({
-          api,
-          resource,
-          view: screen,
-          key: keys[step] ?? send.id,
-          body: send.body,
-        })
-        if (step === 0) confirmed = row
-      } catch (error) {
-        const next = describeFailure(error, title)
-        if (next.outcome === 'gone' && step === 0) update((s) => removeCard(s, id))
-        else update((s) => rollbackBoardMove(s, id))
-        // Nothing reached the server only when the first request was refused outright.
-        if (step > 0 || next.outcome !== 'reject') markStale(from.lane, toLane)
-        if (next.outcome === 'reauth') reauth()
-        focusAfter.current = document.activeElement === elements.current.get(id) ? id : undefined
-        fail(next, next.retryable ? () => void performMove(id, toLane, toIndex) : undefined)
-        return
-      }
+    const result = await sendSteps(steps)
+    if (result.ok) {
+      update((s) => confirmBoardMove(s, id, result.row))
+      return
     }
-    update((s) => confirmBoardMove(s, id, confirmed))
+    if (sending.current?.signal.aborted) return
+    const next = describeFailure(result.error, title)
+    if (next.outcome === 'gone' && result.at === 0) update((s) => removeCard(s, id))
+    else update((s) => rollbackBoardMove(s, id))
+    // Nothing reached the server only when the first request was refused outright.
+    if (result.at > 0 || next.outcome !== 'reject') reloadAfter(next, from.lane, toLane)
+    if (next.outcome === 'reauth') reauth()
+    focusAfter.current = document.activeElement === elements.current.get(id) ? id : undefined
+    const rest = steps.slice(result.at)
+    fail(next, next.retryable ? () => void retrySteps(rest, title, [from.lane, toLane]) : undefined)
   }
 
   const counts = screen.lanes.map((lane) => (own(state.lanes, lane.value) ?? []).length)
@@ -696,9 +829,7 @@ function BoardLaneView(props: LaneViewProps): ReactElement {
           {meta.problem !== undefined
             ? props.problemText(meta.problem)
             : t('ui.resourceView.loadFailed', { name: props.label })}{' '}
-          <Button size="sm" onClick={props.onRetry}>
-            {t('ui.screen.retry')}
-          </Button>
+          <RetryButton waitSeconds={meta.waitSeconds} failure={meta} onClick={props.onRetry} />
         </Alert>
       ) : null}
       {meta.status === 'ready' && meta.hasMore ? (

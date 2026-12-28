@@ -11,6 +11,12 @@
  *   `titleField`, `cardFields`, `groupBy`, `position` (board) or `start`, `end` (calendar) are all
  *   among its fields, and every `sort` key names a sortable field; a board's lanes are a subset of
  *   its `groupBy` field's `enumValues`. Otherwise: "not available", and no request is sent.
+ * - **Typed:** every column a move writes has the type the move writes: `groupBy` is an `enum`,
+ *   an `integer` position is an `integer`/`bigInteger` column and a `double` one a `float`/
+ *   `decimal` column, a calendar's `start`/`end` are `date` columns when `allDay` and
+ *   `datetime`/`timestamp` columns otherwise. An entry that names the wrong column (a stale or
+ *   buggy entry pointing `position` at `discount`) would otherwise write positions into business
+ *   data the server accepts as fillable; it is "not available" instead.
  * - **Movable:** a drag is offered only when the entry says `movable`, the resource's
  *   `capabilities.update` is true and no column a move writes is `readOnly` or `writeOnce`.
  *   Otherwise the screen is read-only (no drag, no "Move to…" menu).
@@ -37,6 +43,7 @@ export type ResourceViewProblem =
   | { readonly kind: 'not_sortable'; readonly field: string }
   | { readonly kind: 'not_enum'; readonly field: string }
   | { readonly kind: 'unknown_lane'; readonly value: string }
+  | { readonly kind: 'wrong_type'; readonly field: string }
 
 /** The result of {@link checkResourceView}. */
 export type ResourceViewCheck =
@@ -61,7 +68,21 @@ function readColumns(screen: ResourceViewScreen): string[] {
 function sortColumns(screen: ResourceViewScreen): string[] {
   if (screen.type === 'resource-board')
     return screen.sort.map((key) => (key.startsWith('-') ? key.slice(1) : key))
-  return [screen.start]
+  return [screen.start, screen.primaryKey]
+}
+
+/** The field types a column a move writes must have (RFC-0037 §4.1, §4.6). */
+function writeTypes(screen: ResourceViewScreen): readonly (readonly [string, readonly string[]])[] {
+  if (screen.type === 'resource-board') {
+    const position: readonly string[] =
+      screen.positionKind === 'integer' ? ['integer', 'bigInteger'] : ['float', 'decimal']
+    return [
+      [screen.groupBy, ['enum']],
+      ...(screen.position !== undefined ? [[screen.position, position] as const] : []),
+    ]
+  }
+  const time: readonly string[] = screen.allDay ? ['date'] : ['datetime', 'timestamp']
+  return [[screen.start, time], ...(screen.end !== undefined ? [[screen.end, time] as const] : [])]
 }
 
 /**
@@ -90,6 +111,11 @@ export function checkResourceView(
     const field = fields.get(name)
     if (field === undefined) return { ok: false, problem: { kind: 'unknown_field', field: name } }
     if (!field.sortable) return { ok: false, problem: { kind: 'not_sortable', field: name } }
+  }
+  for (const [name, types] of writeTypes(screen)) {
+    const type = fields.get(name)?.type
+    if (type === undefined || !types.includes(type))
+      return { ok: false, problem: { kind: 'wrong_type', field: name } }
   }
   if (screen.type === 'resource-board') {
     const values = fields.get(screen.groupBy)?.enumValues

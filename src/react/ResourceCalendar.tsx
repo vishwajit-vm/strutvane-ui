@@ -37,6 +37,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { createIdempotencyKey } from '../core/ids.ts'
 import { isApiProblemError } from '../core/problems.ts'
 import { extrasOf, maxPerPage, recordKey } from '../core/resource-extensions.ts'
 import {
@@ -80,6 +81,8 @@ import {
   MoveNotice,
   NotAvailable,
   ResourceViewFrame,
+  RetryButton,
+  readWaitSeconds,
   rowTitle,
   useAnnouncer,
   useMoveFailure,
@@ -158,11 +161,20 @@ interface CalendarProps extends ResourceCalendarProps {
   readonly movable: boolean
 }
 
+/** The one request of a move: the row's route key, the body and its idempotency key. */
+interface MoveStep {
+  readonly key: string
+  readonly body: MoveBody
+  readonly idempotencyKey: string
+}
+
 /** What the visible range loaded. */
 interface RangeLoad {
   readonly status: 'loading' | 'ready' | 'error'
   readonly truncated: boolean
   readonly problem?: Problem
+  /** Seconds before Retry is offered (a 429's `Retry-After`). */
+  readonly waitSeconds?: number
 }
 
 function Calendar(props: CalendarProps): ReactElement {
@@ -208,6 +220,17 @@ function Calendar(props: CalendarProps): ReactElement {
   const [drag, setDrag] = useState<EventDragState>(IDLE)
   const [active, setActive] = useState<Readonly<Record<string, number>>>({})
   const dragId = useRef<string | undefined>(undefined)
+  // Events with a write in flight (one move per event, RFC-0037 §5.3), and how many times the range
+  // has loaded (a move that outlived a reload asks for one more).
+  const moving = useRef(new Set<string>())
+  const loaded = useRef(0)
+  // Aborted when the calendar goes away (it is keyed by actor and tenant).
+  const sending = useRef<AbortController | undefined>(undefined)
+  useEffect(() => {
+    const controller = new AbortController()
+    sending.current = controller
+    return () => controller.abort()
+  }, [])
   const elements = useRef(new Map<string, HTMLElement>())
   const focusAfter = useRef<string | undefined>(undefined)
 
@@ -225,9 +248,12 @@ function Calendar(props: CalendarProps): ReactElement {
       const size = effectivePageSize(screen.pageSize, serverMax)
       try {
         const queries = rangeQueries(screen, range, 1, serverMax).length
+        // Pages per query: enough for the whole budget and one more, never more (a tiny page
+        // size must not turn one month into a thousand requests).
+        const maxPages = Math.ceil(screen.maxEvents / size) + 1
         for (let q = 0; q < queries && !truncated; q++) {
           for (let page = 1; ; page++) {
-            if (!canLoadPage(screen, page, serverMax)) {
+            if (page > maxPages || !canLoadPage(screen, page, serverMax)) {
               truncated = true
               break
             }
@@ -235,6 +261,7 @@ function Calendar(props: CalendarProps): ReactElement {
             if (query === undefined) break
             const result = await listSearch(resource.path, withFields(query, [routeKey]), signal)
             if (signal.aborted) return
+            const before = merged.size
             for (const record of result.data) {
               if (merged.has(record.id)) continue
               if (merged.size >= screen.maxEvents) {
@@ -244,19 +271,27 @@ function Calendar(props: CalendarProps): ReactElement {
               merged.set(record.id, { id: record.id, row: record })
             }
             if (truncated || result.data.length < size || !result.meta.page.hasMore) break
+            // A full page of rows already seen: the server isn't advancing; stop, say it's partial.
+            if (merged.size === before) {
+              truncated = true
+              break
+            }
           }
         }
         update(() => calendarState([...merged.values()]))
+        loaded.current += 1
         setLoad({ status: 'ready', truncated })
       } catch (error) {
         if (signal.aborted) return
         const problem = isApiProblemError(error) ? error.problem : undefined
         if (problem?.status === 401) reauth()
         if (problem?.status === 403 || problem?.status === 404) setDenied(true)
+        const waitSeconds = readWaitSeconds(error)
         setLoad({
           status: 'error',
           truncated: false,
           ...(problem !== undefined ? { problem } : {}),
+          ...(waitSeconds !== undefined ? { waitSeconds } : {}),
         })
       }
     })()
@@ -351,7 +386,66 @@ function Calendar(props: CalendarProps): ReactElement {
     }
   }
 
+  /** Reload the range now, or after a 429's wait (a reload at once would spend the quota again). */
+  const reloadAfter = (failure: MoveFailure) => {
+    if (failure.outcome !== 'throttled' || failure.waitSeconds === undefined) {
+      setStale(true)
+      return
+    }
+    const signal = sending.current?.signal
+    setTimeout(() => {
+      if (!signal?.aborted) setStale(true)
+    }, failure.waitSeconds * 1000)
+  }
+
+  /** Send one move with its own idempotency key; stops quietly once the calendar is gone. */
+  const send = (step: MoveStep): Promise<ApiRecord> => {
+    const signal = sending.current?.signal
+    return sendMove({
+      api,
+      resource,
+      view: screen,
+      key: step.key,
+      body: step.body,
+      idempotencyKey: step.idempotencyKey,
+      ...(signal !== undefined ? { signal } : {}),
+    })
+  }
+
+  /** What a failed send does: put the event back (or remove it), reload, offer Try again. */
+  const settleFailure = (error: unknown, id: string, title: string, step: MoveStep) => {
+    if (sending.current?.signal.aborted) return
+    const result = describeFailure(error, title)
+    if (result.outcome === 'gone') update((s) => removeEvent(s, id))
+    else update((s) => (isPending(s, id) ? rollbackReschedule(s, id) : s))
+    if (result.outcome !== 'reject') reloadAfter(result)
+    if (result.outcome === 'reauth') reauth()
+    focusAfter.current = document.activeElement === elements.current.get(id) ? id : undefined
+    fail(result, result.retryable ? () => void retry(id, title, step) : undefined)
+  }
+
+  /**
+   * Try again: send EXACTLY the first attempt's body, row key and idempotency key (never a
+   * relative move recomputed from reloaded data, which would apply twice when the first attempt
+   * reached the server), then reload.
+   */
+  const retry = async (id: string, title: string, step: MoveStep): Promise<void> => {
+    if (moving.current.has(id)) return
+    moving.current.add(id)
+    setFailure(undefined)
+    try {
+      await send(step)
+      setStale(true)
+    } catch (error) {
+      settleFailure(error, id, title, step)
+    } finally {
+      moving.current.delete(id)
+    }
+  }
+
   const performMove = async (id: string, target: Target): Promise<void> => {
+    // One move per event, also across range reloads (which start from the server's rows).
+    if (moving.current.has(id)) return
     const current = stateRef.current
     if (isPending(current, id)) return
     const event = current.events.find((e) => String(e.id) === id)
@@ -370,7 +464,13 @@ function Calendar(props: CalendarProps): ReactElement {
       fail(describeFailure(error, title))
       return
     }
-    const key = recordKey(resource, event.row as ApiRecord)
+    const step: MoveStep = {
+      key: recordKey(resource, event.row as ApiRecord),
+      body,
+      idempotencyKey: createIdempotencyKey(),
+    }
+    moving.current.add(id)
+    const seen = loaded.current
     update((s) => applyReschedule(s, id, body))
     setFailure(undefined)
     announcer.announce(
@@ -380,16 +480,14 @@ function Calendar(props: CalendarProps): ReactElement {
       }),
     )
     try {
-      const row = await sendMove({ api, resource, view: screen, key, body })
-      update((s) => confirmReschedule(s, id, row))
+      const row = await send(step)
+      update((s) => (isPending(s, id) ? confirmReschedule(s, id, row) : s))
+      // The range reloaded while this move was out: its rows may predate the write.
+      if (loaded.current !== seen) setStale(true)
     } catch (error) {
-      const result = describeFailure(error, title)
-      if (result.outcome === 'gone') update((s) => removeEvent(s, id))
-      else update((s) => rollbackReschedule(s, id))
-      if (result.outcome !== 'reject') setStale(true)
-      if (result.outcome === 'reauth') reauth()
-      focusAfter.current = document.activeElement === elements.current.get(id) ? id : undefined
-      fail(result, result.retryable ? () => void performMove(id, target) : undefined)
+      settleFailure(error, id, title, step)
+    } finally {
+      moving.current.delete(id)
     }
   }
 
@@ -601,9 +699,11 @@ function Calendar(props: CalendarProps): ReactElement {
           {load.problem !== undefined
             ? problemText(load.problem)
             : t('ui.resourceView.loadFailed', { name: screen.title })}{' '}
-          <Button size="sm" onClick={() => setReloads((n) => n + 1)}>
-            {t('ui.screen.retry')}
-          </Button>
+          <RetryButton
+            waitSeconds={load.waitSeconds}
+            failure={load}
+            onClick={() => setReloads((n) => n + 1)}
+          />
         </Alert>
       ) : null}
       {load.truncated ? (

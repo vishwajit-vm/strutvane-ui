@@ -208,6 +208,51 @@ export function useMoveFailure(): (error: unknown, title: string) => MoveFailure
   )
 }
 
+/**
+ * Whether `seconds` have passed since `key` last changed (`true` at once without a wait). A 429's
+ * `Retry-After` gates every Try again / Retry button with it (RFC-0037 §5.3).
+ */
+export function useWaited(seconds: number | undefined, key: unknown): boolean {
+  const [waited, setWaited] = useState(seconds === undefined)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `key` restarts the wait for a new failure.
+  useEffect(() => {
+    setWaited(seconds === undefined)
+    if (seconds === undefined) return
+    const timer = setTimeout(() => setWaited(true), seconds * 1000)
+    return () => clearTimeout(timer)
+  }, [seconds, key])
+  return waited
+}
+
+/** Seconds to wait before retrying a refused read: its `Retry-After` for a 429, else none. */
+export function readWaitSeconds(error: unknown): number | undefined {
+  return isApiProblemError(error) && error.problem.status === 429
+    ? retryAfterSeconds(error.retryAfter)
+    : undefined
+}
+
+/** Props of {@link RetryButton}. */
+export interface RetryButtonProps {
+  /** Seconds before the button appears (a 429's `Retry-After`); none: at once. */
+  readonly waitSeconds: number | undefined
+  /** The failure this retries: the wait starts again when it changes (a new failure). */
+  readonly failure: unknown
+  readonly onClick: () => void
+}
+
+/** The Retry button of a failed read, shown only once `Retry-After` has passed. */
+export function RetryButton(props: RetryButtonProps): ReactElement | null {
+  const { t } = useStrutvane()
+  const { Button } = useSkins()
+  const waited = useWaited(props.waitSeconds, props.failure)
+  if (!waited) return null
+  return (
+    <Button size="sm" onClick={props.onClick}>
+      {t('ui.screen.retry')}
+    </Button>
+  )
+}
+
 /** Props of {@link MoveNotice}. */
 export interface MoveNoticeProps {
   readonly failure: MoveFailure | undefined
@@ -224,18 +269,9 @@ export function MoveNotice(props: MoveNoticeProps): ReactElement | null {
   const { t } = useStrutvane()
   const { Alert, Button } = useSkins()
   const { failure } = props
-  const [waited, setWaited] = useState(false)
-  useEffect(() => {
-    setWaited(false)
-    if (failure?.waitSeconds === undefined) return
-    const timer = setTimeout(() => setWaited(true), failure.waitSeconds * 1000)
-    return () => clearTimeout(timer)
-  }, [failure])
+  const waited = useWaited(failure?.waitSeconds, failure)
   if (failure === undefined) return null
-  const canRetry =
-    failure.retryable &&
-    props.onRetry !== undefined &&
-    (failure.waitSeconds === undefined || waited)
+  const canRetry = failure.retryable && props.onRetry !== undefined && waited
   return (
     <Alert tone={failure.outcome === 'throttled' ? 'warning' : 'danger'} data-sv-part="move-notice">
       {failure.message}{' '}

@@ -43,7 +43,12 @@ export interface ViewServer {
   deals: DealRow[]
   visits: VisitRow[]
   manifest: Record<string, unknown>
-  respond?: (url: URL, method: string, body: unknown) => Response | Promise<Response> | undefined
+  respond?: (
+    url: URL,
+    method: string,
+    body: unknown,
+    headers: Readonly<Record<string, string>>,
+  ) => Response | Promise<Response> | undefined
   /** Lists in flight right now, and the most seen at once. */
   inFlight: number
   peakInFlight: number
@@ -213,7 +218,11 @@ export function viewServer(): ViewServer {
       const method = init?.method ?? 'GET'
       server.calls.push(`${method} ${url.pathname}${url.search}`)
       const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined
-      const own = await server.respond?.(url, method, body)
+      const requestHeaders: Record<string, string> = {}
+      new Headers(init?.headers).forEach((value, key) => {
+        requestHeaders[key] = value
+      })
+      const own = await server.respond?.(url, method, body, requestHeaders)
       if (own !== undefined) return own
       switch (`${method} ${url.pathname}`) {
         case 'GET /api/auth/me':
