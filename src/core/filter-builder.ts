@@ -55,10 +55,7 @@ export type SimpleFilter =
 
 /** Why a filter was refused. Stable codes, rendered by the UI. */
 export type FilterRejection =
-  | 'operator_not_allowed'
-  | 'operator_not_supported_for_type'
-  | 'invalid_value'
-  | 'wrong_value_count'
+  'operator_not_allowed' | 'operator_not_supported_for_type' | 'invalid_value' | 'wrong_value_count'
 
 /** Result of building a filter. */
 export type BuildResult =

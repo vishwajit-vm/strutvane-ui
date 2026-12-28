@@ -63,8 +63,7 @@ export interface EmailVerificationLink {
  * `token` (`/reset-password/:token`).
  */
 export type EmailVerificationResult =
-  | { readonly status: 'verified' }
-  | { readonly status: 'set-password'; readonly token: string }
+  { readonly status: 'verified' } | { readonly status: 'set-password'; readonly token: string }
 
 /** Input of {@link SessionClient.resetPassword}: the mailed link's token and the new password. */
 export interface PasswordResetInput {

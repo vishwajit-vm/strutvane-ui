@@ -54,14 +54,7 @@ export interface ScreenNav {
 
 /** A value format drawn as text (never HTML). */
 export type ScreenValueFormat =
-  | 'text'
-  | 'code'
-  | 'number'
-  | 'duration-ms'
-  | 'datetime'
-  | 'badge'
-  | 'id'
-  | 'json'
+  'text' | 'code' | 'number' | 'duration-ms' | 'datetime' | 'badge' | 'id' | 'json'
 
 /** One table column: a data key (`content.sql`), its label and its format. */
 export interface ScreenColumn {
