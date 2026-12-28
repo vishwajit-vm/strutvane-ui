@@ -547,3 +547,38 @@ describe('list view modes (G3)', () => {
     )
   })
 })
+
+describe('checkResourceView: column types', () => {
+  const swap = (base: ResourceDescriptor, name: string, type: string) =>
+    resource({ ...base, fields: base.fields.map((f) => (f.name === name ? { ...f, type } : f)) })
+  const kind = (screen: ResourceBoardScreen | ResourceCalendarScreen, r: ResourceDescriptor) => {
+    const result = checkResourceView(screen, { resources: [r] })
+    return result.ok ? 'ok' : result.problem.kind
+  }
+
+  it('refuses a position, groupBy, start or end column of the wrong type', () => {
+    expect(kind(board(), swap(dealResource, 'position', 'decimal'))).toBe('wrong_type')
+    expect(kind(board(), swap(dealResource, 'position', 'string'))).toBe('wrong_type')
+    expect(kind(board({ positionKind: 'double' }), dealResource)).toBe('wrong_type')
+    expect(kind(board({ positionKind: 'double' }), swap(dealResource, 'position', 'float'))).toBe(
+      'ok',
+    )
+    expect(kind(board(), swap(dealResource, 'position', 'bigInteger'))).toBe('ok')
+    expect(kind(board(), swap(dealResource, 'stage', 'string'))).toBe('wrong_type')
+    expect(kind(calendar(), swap(visitResource, 'starts_at', 'date'))).toBe('wrong_type')
+    expect(kind(calendar(), swap(visitResource, 'ends_at', 'string'))).toBe('wrong_type')
+    expect(kind(calendar(), swap(visitResource, 'starts_at', 'timestamp'))).toBe('ok')
+    expect(kind(calendar({ allDay: true }), visitResource)).toBe('wrong_type')
+  })
+
+  it('a calendar sort tie-breaker that is a field must be sortable', () => {
+    const withKey = resource({
+      ...visitResource,
+      fields: [
+        ...visitResource.fields,
+        { ...visitResource.fields[0], name: 'id', sortable: false } as never,
+      ],
+    })
+    expect(kind(calendar(), withKey)).toBe('not_sortable')
+  })
+})

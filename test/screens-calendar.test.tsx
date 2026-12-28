@@ -3,7 +3,7 @@
 // pinned time zone (named in the header), range queries on the resource's own list route with one
 // `maxEvents` budget, keyboard and "Reschedule…" moves that keep the duration, the only write (a
 // PATCH with `start` / `end` only), rollback on refusal, and the fail-closed entry check.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { userEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -16,6 +16,7 @@ import { StrutvaneApp } from '../src/react/StrutvaneApp.tsx'
 import { field, resource } from './fixtures/manifest.ts'
 import {
   calendarEntry,
+  json,
   problem,
   type ViewServer,
   viewManifest,
@@ -414,5 +415,106 @@ describe('calendar helpers', () => {
         'Europe/Berlin',
       ),
     ).toEqual({ start: '2026-03-30T07:00:00.000Z', end: '2026-03-30T08:00:00.000Z' })
+  })
+})
+
+describe('resource-calendar: retries, paging bounds, in-flight moves', () => {
+  it('Try again after a committed-but-unanswered move resends the same absolute body and key', async () => {
+    const server = viewServer()
+    server.visits = visits()
+    const attempts: { body: unknown; key: string | undefined }[] = []
+    server.respond = (url, method, body, headers) => {
+      if (method !== 'PATCH') return undefined
+      attempts.push({ body, key: headers['idempotency-key'] })
+      if (attempts.length === 1) {
+        // The server commits the move, but the answer is lost.
+        const row = server.visits.find((v) => `/api/visits/${v.id}` === url.pathname)
+        if (row !== undefined) Object.assign(row, body)
+        return problem(504, 'gateway_timeout')
+      }
+      return undefined
+    }
+    app(server)
+    await ready()
+    event('Site visit').focus()
+    await userEvent.setup().keyboard(' {ArrowRight}{ArrowRight}{ArrowRight} ')
+    const retry = await screen.findByRole('button', { name: 'Try again' }, { timeout: 3000 })
+    // The range reloads (the event is shown where the server has it) before Try again.
+    await waitFor(() =>
+      expect(
+        within(day('2026-03-13')).getByRole('listitem', { name: 'Site visit' }),
+      ).toBeInTheDocument(),
+    )
+    await userEvent.setup().click(retry)
+    await waitFor(() => expect(attempts).toHaveLength(2))
+    expect(attempts[1]).toEqual(attempts[0])
+    expect(server.visits.find((v) => v.id === 'v1')?.starts_at).toBe('2026-03-13T08:00:00.000Z')
+  })
+
+  it('pages stop at the budget and when the server repeats itself', async () => {
+    const server = viewServer()
+    const row = { id: 'v1', title: 'Loop', starts_at: '2026-03-10T08:00:00.000Z', ends_at: null }
+    server.respond = (url, method) =>
+      method === 'GET' && url.pathname === '/api/visits'
+        ? json({
+            data: [row],
+            meta: {
+              page: {
+                number: Number(url.searchParams.get('page[number]')),
+                size: 1,
+                hasMore: true,
+              },
+            },
+          })
+        : undefined
+    server.manifest = viewManifest({
+      screens: [{ ...calendarEntry, pageSize: 1, maxEvents: 1000 }],
+    })
+    app(server)
+    await screen.findByText(
+      'There are more events than shown. Narrow the range.',
+      {},
+      { timeout: 3000 },
+    )
+    expect(visitCalls(server).length).toBeLessThanOrEqual(4)
+  })
+
+  it('a second drag of an event whose move is still out sends nothing, even after a reload', async () => {
+    const server = viewServer()
+    server.visits = visits()
+    let release: (() => void) | undefined
+    server.respond = (_url, method) =>
+      method === 'PATCH'
+        ? new Promise<Response>((resolve) => {
+            release = () =>
+              resolve(
+                json({
+                  data: {
+                    ...visits()[0],
+                    starts_at: '2026-03-11T08:00:00.000Z',
+                    ends_at: '2026-03-11T09:00:00.000Z',
+                  },
+                }),
+              )
+          })
+        : undefined
+    app(server)
+    await ready()
+    const user = userEvent.setup()
+    event('Site visit').focus()
+    await user.keyboard(' {ArrowRight} ')
+    await waitFor(() => expect(release).toBeDefined())
+    // Next month and back: the range reloads from the server while the move is out.
+    await user.click(screen.getByRole('button', { name: 'Next month' }))
+    await user.click(screen.getByRole('button', { name: 'Previous month' }))
+    await waitFor(() => expect(visitCalls(server).length).toBeGreaterThanOrEqual(6))
+    await waitFor(() => expect(event('Site visit')).toBeInTheDocument())
+    event('Site visit').focus()
+    await user.keyboard(' {ArrowRight} ')
+    expect(server.calls.filter((c) => c.startsWith('PATCH'))).toHaveLength(1)
+    // The move outlived a reload, so the range loads once more afterwards.
+    const before = visitCalls(server).length
+    await act(async () => release?.())
+    await waitFor(() => expect(visitCalls(server).length).toBeGreaterThan(before))
   })
 })
