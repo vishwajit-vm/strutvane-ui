@@ -1,0 +1,726 @@
+{
+  "version": 1,
+  "description": "Reference cases for resource-board / resource-calendar v1 renderers (hub RFC-0037). Generated from @strutvane/resource-views/client; every renderer must produce the same outputs.",
+  "constants": {
+    "maxPlanUpdates": 20
+  },
+  "board": {
+    "resource": "Deal",
+    "primaryKey": "id",
+    "groupBy": "stage",
+    "lanes": [
+      {
+        "value": "lead",
+        "label": {
+          "key": "resource-views.view.pipeline.lane.lead",
+          "fallback": "Lead"
+        }
+      },
+      {
+        "value": "won",
+        "label": {
+          "key": "resource-views.view.pipeline.lane.won",
+          "fallback": "Won"
+        }
+      }
+    ],
+    "position": "position",
+    "positionKind": "integer",
+    "sort": ["position", "id"],
+    "titleField": "name",
+    "cardFields": ["amount"],
+    "pageSize": 25,
+    "movable": true
+  },
+  "calendar": {
+    "resource": "Visit",
+    "primaryKey": "id",
+    "start": "starts_at",
+    "end": "ends_at",
+    "endNullable": true,
+    "allDay": false,
+    "titleField": "title",
+    "cardFields": [],
+    "views": ["month", "week"],
+    "weekStartsOn": 1,
+    "slotMinutes": 30,
+    "pageSize": 100,
+    "maxEvents": 500,
+    "movable": true
+  },
+  "movePlans": [
+    {
+      "case": "empty lane",
+      "input": {
+        "cards": [],
+        "index": 0,
+        "movingId": 9,
+        "kind": "integer",
+        "complete": true
+      },
+      "expected": {
+        "kind": "ok",
+        "updates": [
+          {
+            "id": 9,
+            "position": 1024
+          }
+        ]
+      }
+    },
+    {
+      "case": "midpoint",
+      "input": {
+        "cards": [
+          {
+            "id": 1,
+            "position": 1024
+          },
+          {
+            "id": 2,
+            "position": 2048
+          }
+        ],
+        "index": 1,
+        "movingId": 9,
+        "kind": "integer",
+        "complete": true
+      },
+      "expected": {
+        "kind": "ok",
+        "updates": [
+          {
+            "id": 9,
+            "position": 1536
+          }
+        ]
+      }
+    },
+    {
+      "case": "top",
+      "input": {
+        "cards": [
+          {
+            "id": 1,
+            "position": 1024
+          }
+        ],
+        "index": 0,
+        "movingId": 9,
+        "kind": "integer",
+        "complete": true
+      },
+      "expected": {
+        "kind": "ok",
+        "updates": [
+          {
+            "id": 9,
+            "position": 0
+          }
+        ]
+      }
+    },
+    {
+      "case": "bottom",
+      "input": {
+        "cards": [
+          {
+            "id": 1,
+            "position": 1024
+          }
+        ],
+        "index": 1,
+        "movingId": 9,
+        "kind": "integer",
+        "complete": true
+      },
+      "expected": {
+        "kind": "ok",
+        "updates": [
+          {
+            "id": 9,
+            "position": 2048
+          }
+        ]
+      }
+    },
+    {
+      "case": "no room: shift",
+      "input": {
+        "cards": [
+          {
+            "id": 1,
+            "position": 1
+          },
+          {
+            "id": 2,
+            "position": 2
+          },
+          {
+            "id": 3,
+            "position": 3
+          },
+          {
+            "id": 4,
+            "position": 5000
+          }
+        ],
+        "index": 1,
+        "movingId": 9,
+        "kind": "integer",
+        "complete": true
+      },
+      "expected": {
+        "kind": "ok",
+        "updates": [
+          {
+            "id": 9,
+            "position": 2
+          },
+          {
+            "id": 2,
+            "position": 3
+          },
+          {
+            "id": 3,
+            "position": 4
+          }
+        ]
+      }
+    },
+    {
+      "case": "double midpoint",
+      "input": {
+        "cards": [
+          {
+            "id": 1,
+            "position": 1
+          },
+          {
+            "id": 2,
+            "position": 2
+          }
+        ],
+        "index": 1,
+        "movingId": 9,
+        "kind": "double",
+        "complete": true
+      },
+      "expected": {
+        "kind": "ok",
+        "updates": [
+          {
+            "id": 9,
+            "position": 1.5
+          }
+        ]
+      }
+    },
+    {
+      "case": "after the last loaded card of an incomplete lane",
+      "input": {
+        "cards": [
+          {
+            "id": 1,
+            "position": 1024
+          }
+        ],
+        "index": 1,
+        "movingId": 9,
+        "kind": "integer",
+        "complete": false
+      },
+      "expected": {
+        "kind": "load-more"
+      }
+    },
+    {
+      "case": "too crowded",
+      "input": {
+        "cards": [
+          {
+            "id": 1,
+            "position": 0
+          },
+          {
+            "id": 2,
+            "position": 1
+          },
+          {
+            "id": 3,
+            "position": 2
+          },
+          {
+            "id": 4,
+            "position": 3
+          },
+          {
+            "id": 5,
+            "position": 4
+          },
+          {
+            "id": 6,
+            "position": 5
+          },
+          {
+            "id": 7,
+            "position": 6
+          },
+          {
+            "id": 8,
+            "position": 7
+          },
+          {
+            "id": 9,
+            "position": 8
+          },
+          {
+            "id": 10,
+            "position": 9
+          },
+          {
+            "id": 11,
+            "position": 10
+          },
+          {
+            "id": 12,
+            "position": 11
+          },
+          {
+            "id": 13,
+            "position": 12
+          },
+          {
+            "id": 14,
+            "position": 13
+          },
+          {
+            "id": 15,
+            "position": 14
+          },
+          {
+            "id": 16,
+            "position": 15
+          },
+          {
+            "id": 17,
+            "position": 16
+          },
+          {
+            "id": 18,
+            "position": 17
+          },
+          {
+            "id": 19,
+            "position": 18
+          },
+          {
+            "id": 20,
+            "position": 19
+          },
+          {
+            "id": 21,
+            "position": 20
+          },
+          {
+            "id": 22,
+            "position": 21
+          }
+        ],
+        "index": 1,
+        "movingId": 999,
+        "kind": "integer",
+        "complete": true
+      },
+      "expected": {
+        "kind": "too-crowded"
+      }
+    }
+  ],
+  "laneQueries": [
+    {
+      "input": {
+        "lane": "won",
+        "page": 1,
+        "serverMax": 100
+      },
+      "expected": "filter%5Bstage%5D%5Beq%5D=won&sort=position%2Cid&page%5Bsize%5D=25&page%5Bnumber%5D=1&page%5Btotal%5D=true&fields=name%2Cstage%2Cposition%2Camount"
+    },
+    {
+      "input": {
+        "lane": "lead",
+        "page": 3,
+        "serverMax": 10
+      },
+      "expected": "filter%5Bstage%5D%5Beq%5D=lead&sort=position%2Cid&page%5Bsize%5D=10&page%5Bnumber%5D=3&page%5Btotal%5D=true&fields=name%2Cstage%2Cposition%2Camount"
+    }
+  ],
+  "rangeQueries": [
+    {
+      "variant": "nullable end",
+      "input": {
+        "end": "ends_at",
+        "endNullable": true,
+        "range": {
+          "from": "2026-02-28T23:00:00.000Z",
+          "to": "2026-03-31T22:00:00.000Z"
+        }
+      },
+      "expected": [
+        "sort=starts_at%2Cid&page%5Bsize%5D=100&page%5Bnumber%5D=1&fields=title%2Cstarts_at%2Cends_at&filter%5Bstarts_at%5D%5Blt%5D=2026-03-31T22%3A00%3A00.000Z&filter%5Bends_at%5D%5Bgte%5D=2026-02-28T23%3A00%3A00.000Z",
+        "sort=starts_at%2Cid&page%5Bsize%5D=100&page%5Bnumber%5D=1&fields=title%2Cstarts_at%2Cends_at&filter%5Bstarts_at%5D%5Bgte%5D=2026-02-28T23%3A00%3A00.000Z&filter%5Bstarts_at%5D%5Blt%5D=2026-03-31T22%3A00%3A00.000Z&filter%5Bends_at%5D%5Bnull%5D=true"
+      ]
+    },
+    {
+      "variant": "required end",
+      "input": {
+        "end": "ends_at",
+        "endNullable": false,
+        "range": {
+          "from": "2026-02-28T23:00:00.000Z",
+          "to": "2026-03-31T22:00:00.000Z"
+        }
+      },
+      "expected": [
+        "sort=starts_at%2Cid&page%5Bsize%5D=100&page%5Bnumber%5D=1&fields=title%2Cstarts_at%2Cends_at&filter%5Bstarts_at%5D%5Blt%5D=2026-03-31T22%3A00%3A00.000Z&filter%5Bends_at%5D%5Bgte%5D=2026-02-28T23%3A00%3A00.000Z"
+      ]
+    },
+    {
+      "variant": "no end",
+      "input": {
+        "end": null,
+        "endNullable": null,
+        "range": {
+          "from": "2026-02-28T23:00:00.000Z",
+          "to": "2026-03-31T22:00:00.000Z"
+        }
+      },
+      "expected": [
+        "sort=starts_at%2Cid&page%5Bsize%5D=100&page%5Bnumber%5D=1&fields=title%2Cstarts_at&filter%5Bstarts_at%5D%5Bgte%5D=2026-02-28T23%3A00%3A00.000Z&filter%5Bstarts_at%5D%5Blt%5D=2026-03-31T22%3A00%3A00.000Z"
+      ]
+    }
+  ],
+  "monthGrids": [
+    {
+      "input": {
+        "year": 2026,
+        "month": 2,
+        "weekStartsOn": 1
+      },
+      "expected": [
+        [
+          "2026-01-26",
+          "2026-01-27",
+          "2026-01-28",
+          "2026-01-29",
+          "2026-01-30",
+          "2026-01-31",
+          "2026-02-01"
+        ],
+        [
+          "2026-02-02",
+          "2026-02-03",
+          "2026-02-04",
+          "2026-02-05",
+          "2026-02-06",
+          "2026-02-07",
+          "2026-02-08"
+        ],
+        [
+          "2026-02-09",
+          "2026-02-10",
+          "2026-02-11",
+          "2026-02-12",
+          "2026-02-13",
+          "2026-02-14",
+          "2026-02-15"
+        ],
+        [
+          "2026-02-16",
+          "2026-02-17",
+          "2026-02-18",
+          "2026-02-19",
+          "2026-02-20",
+          "2026-02-21",
+          "2026-02-22"
+        ],
+        [
+          "2026-02-23",
+          "2026-02-24",
+          "2026-02-25",
+          "2026-02-26",
+          "2026-02-27",
+          "2026-02-28",
+          "2026-03-01"
+        ]
+      ]
+    },
+    {
+      "input": {
+        "year": 2026,
+        "month": 3,
+        "weekStartsOn": 0
+      },
+      "expected": [
+        [
+          "2026-03-01",
+          "2026-03-02",
+          "2026-03-03",
+          "2026-03-04",
+          "2026-03-05",
+          "2026-03-06",
+          "2026-03-07"
+        ],
+        [
+          "2026-03-08",
+          "2026-03-09",
+          "2026-03-10",
+          "2026-03-11",
+          "2026-03-12",
+          "2026-03-13",
+          "2026-03-14"
+        ],
+        [
+          "2026-03-15",
+          "2026-03-16",
+          "2026-03-17",
+          "2026-03-18",
+          "2026-03-19",
+          "2026-03-20",
+          "2026-03-21"
+        ],
+        [
+          "2026-03-22",
+          "2026-03-23",
+          "2026-03-24",
+          "2026-03-25",
+          "2026-03-26",
+          "2026-03-27",
+          "2026-03-28"
+        ],
+        [
+          "2026-03-29",
+          "2026-03-30",
+          "2026-03-31",
+          "2026-04-01",
+          "2026-04-02",
+          "2026-04-03",
+          "2026-04-04"
+        ]
+      ]
+    },
+    {
+      "input": {
+        "year": 2028,
+        "month": 2,
+        "weekStartsOn": 1
+      },
+      "expected": [
+        [
+          "2028-01-31",
+          "2028-02-01",
+          "2028-02-02",
+          "2028-02-03",
+          "2028-02-04",
+          "2028-02-05",
+          "2028-02-06"
+        ],
+        [
+          "2028-02-07",
+          "2028-02-08",
+          "2028-02-09",
+          "2028-02-10",
+          "2028-02-11",
+          "2028-02-12",
+          "2028-02-13"
+        ],
+        [
+          "2028-02-14",
+          "2028-02-15",
+          "2028-02-16",
+          "2028-02-17",
+          "2028-02-18",
+          "2028-02-19",
+          "2028-02-20"
+        ],
+        [
+          "2028-02-21",
+          "2028-02-22",
+          "2028-02-23",
+          "2028-02-24",
+          "2028-02-25",
+          "2028-02-26",
+          "2028-02-27"
+        ],
+        [
+          "2028-02-28",
+          "2028-02-29",
+          "2028-03-01",
+          "2028-03-02",
+          "2028-03-03",
+          "2028-03-04",
+          "2028-03-05"
+        ]
+      ]
+    }
+  ],
+  "reschedules": [
+    {
+      "case": "week view: two slots later",
+      "event": {
+        "start": "2026-12-01T09:00:00.000Z",
+        "end": "2026-12-01T10:00:00.000Z"
+      },
+      "move": {
+        "days": 0,
+        "slots": 2
+      },
+      "timeZone": "UTC",
+      "expected": {
+        "start": "2026-12-01T10:00:00.000Z",
+        "end": "2026-12-01T11:00:00.000Z"
+      }
+    },
+    {
+      "case": "month view across the DST change keeps the wall-clock time",
+      "event": {
+        "start": "2026-03-28T08:00:00.000Z",
+        "end": "2026-03-28T09:30:00.000Z"
+      },
+      "move": {
+        "days": 1,
+        "slots": 0
+      },
+      "timeZone": "Europe/Berlin",
+      "expected": {
+        "start": "2026-03-29T07:00:00.000Z",
+        "end": "2026-03-29T08:30:00.000Z"
+      }
+    }
+  ],
+  "moveOutcomes": [
+    {
+      "status": 200,
+      "expected": "confirm"
+    },
+    {
+      "status": 204,
+      "expected": "confirm"
+    },
+    {
+      "status": 401,
+      "expected": "reauth"
+    },
+    {
+      "status": 403,
+      "expected": "reject"
+    },
+    {
+      "status": 404,
+      "expected": "gone"
+    },
+    {
+      "status": 409,
+      "expected": "stale"
+    },
+    {
+      "status": 410,
+      "expected": "gone"
+    },
+    {
+      "status": 412,
+      "expected": "stale"
+    },
+    {
+      "status": 422,
+      "expected": "reject"
+    },
+    {
+      "status": 429,
+      "expected": "throttled"
+    },
+    {
+      "status": 500,
+      "expected": "retry"
+    },
+    {
+      "status": 503,
+      "expected": "retry"
+    },
+    {
+      "status": "network",
+      "expected": "retry"
+    }
+  ],
+  "retryAfter": [
+    {
+      "input": {
+        "header": "30",
+        "now": "2026-10-21T07:27:00Z"
+      },
+      "expected": 30
+    },
+    {
+      "input": {
+        "header": "Wed, 21 Oct 2026 07:28:00 GMT",
+        "now": "2026-10-21T07:27:00Z"
+      },
+      "expected": 60
+    },
+    {
+      "input": {
+        "header": null,
+        "now": "2026-10-21T07:27:00Z"
+      },
+      "expected": 5
+    },
+    {
+      "input": {
+        "header": "99999999",
+        "now": "2026-10-21T07:27:00Z"
+      },
+      "expected": 3600
+    },
+    {
+      "input": {
+        "header": "0",
+        "now": "2026-10-21T07:27:00Z"
+      },
+      "expected": 1
+    }
+  ],
+  "moveBodies": [
+    {
+      "body": {
+        "stage": "won",
+        "position": 1536
+      },
+      "expected": {
+        "allowed": true
+      }
+    },
+    {
+      "body": {
+        "stage": "won",
+        "owner_id": 1
+      },
+      "expected": {
+        "allowed": false
+      }
+    },
+    {
+      "body": {
+        "tenant_id": "x"
+      },
+      "expected": {
+        "allowed": false
+      }
+    },
+    {
+      "body": {},
+      "expected": {
+        "allowed": false
+      }
+    }
+  ]
+}

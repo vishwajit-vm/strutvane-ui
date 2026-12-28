@@ -1,7 +1,8 @@
 /**
  * The default {@link ResourceApi}: a small `fetch` wrapper for Strutvane REST APIs (ADR-0011).
  *
- * Routes (docs/05 §2): `GET {path}` (list), `GET {path}/{id}`, `POST {path}`, `PATCH {path}/{id}`,
+ * Routes (docs/05 §2): `GET {path}` (list, from a `ListQuery` or a ready query string with
+ * `listSearch`), `GET {path}/{id}`, `POST {path}`, `PATCH {path}/{id}`,
  * `DELETE {path}/{id}`, and `POST {path}/query` for filter trees the URL cannot express.
  *
  * Failure handling (RFC-0003 §4):
@@ -207,7 +208,10 @@ export function createHttpClient(options: HttpClientOptions): ResourceApi {
       if (init.signal?.aborted) throw cause
       throw new ApiProblemError(networkProblem(), { cause })
     }
-    if (!response.ok) throw new ApiProblemError(await problemFromResponse(response))
+    if (!response.ok)
+      throw new ApiProblemError(await problemFromResponse(response), {
+        retryAfter: response.headers.get('retry-after'),
+      })
     if (response.status === 204) return undefined
     let text: string
     try {
@@ -271,6 +275,21 @@ export function createHttpClient(options: HttpClientOptions): ResourceApi {
               read: true,
             })
       return readList(body, query)
+    },
+    async listSearch(path, search, signal) {
+      const text = search.toString()
+      const body = await request('GET', text ? `${url(path)}?${text}` : url(path), {
+        signal,
+        read: true,
+      })
+      const size = Number(search.get('page[size]'))
+      return readList(body, {
+        page: {
+          kind: 'offset',
+          number: 1,
+          size: Number.isSafeInteger(size) && size > 0 ? size : 25,
+        },
+      })
     },
     async get(path, id, signal) {
       return readRecord(await request('GET', url(path, id), { signal, read: true }))

@@ -25,7 +25,8 @@ import {
   problemFromResponse,
 } from './problems.ts'
 import { readDataKey, rowKeyText, type ScreenRow } from './screen-data.ts'
-import { cleanText, isSameSitePath, SCREEN_PARAM_PATTERN } from './screens.ts'
+import { cleanText } from './screen-parse.ts'
+import { isSameSitePath, SCREEN_PARAM_PATTERN } from './screens.ts'
 
 /** A failed screen request: the problem, plus the server's `Retry-After` when it sent one. */
 export class ScreenProblemError extends ApiProblemError {

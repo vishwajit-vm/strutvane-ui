@@ -3,7 +3,9 @@
  *
  * An add-on (the inspector, dashboards…) ships no UI code. It registers each admin page with the
  * framework as a **screen entry**: a generic screen type this package draws (`table-timeline`,
- * `widget-grid`), its in-app path, its sidebar slot and the same-site JSON endpoints it reads. The
+ * `widget-grid`, and RFC-0037's `resource-board` / `resource-calendar`, whose members are read in
+ * `resource-views/screens.ts`), its in-app path, its sidebar slot and the same-site JSON endpoints
+ * it reads (the RFC-0037 types read and write a resource's own CRUD API instead). The
  * framework serves only the entries THIS actor may see; plain app links from its navigation
  * registry come along as `navigation`.
  *
@@ -26,7 +28,7 @@
  *   the screen's `rowKey`, as a whole segment of the detail endpoint. They are resolved only
  *   against the manifest's own origin (`screen-client.ts`).
  *
- * Known members of the two known types are checked; members this UI doesn't know are ignored (a
+ * Known members of the known types are checked; members this UI doesn't know are ignored (a
  * newer server may add optional ones without a new `typeVersion`, RFC-0016 §5).
  *
  * The types mirror the served shape of the framework's contract (`TableTimelineScreen`,
@@ -38,6 +40,26 @@
  * @module
  */
 import type { ResourceManifest } from '@strutvane/framework/contracts'
+import {
+  type ResourceBoardScreen,
+  type ResourceCalendarScreen,
+  resourceBoard,
+  resourceCalendar,
+} from './resource-views/screens.ts'
+import {
+  cleanText,
+  Drop,
+  drop,
+  int,
+  isRec,
+  list,
+  optText,
+  type Rec,
+  rec,
+  text,
+} from './screen-parse.ts'
+
+export { cleanText } from './screen-parse.ts'
 
 /** The version of the screen-entry shape this UI understands (RFC-0016 §3.1, `SCREENS_VERSION`). */
 export const SCREENS_VERSION = 1
@@ -112,8 +134,11 @@ export interface ScreenLink {
   readonly when?: string
 }
 
-/** Fields every screen entry has. */
-export interface ScreenBase {
+/**
+ * Fields every screen entry has. A type alias (not an interface) so a screen of a type the
+ * framework's contract doesn't name yet (RFC-0037's) still fits its open `ScreenDescriptor`.
+ */
+export type ScreenBase = {
   /** Stable id, namespaced by the package: `inspector`, `dashboards.sales`. */
   readonly id: string
   readonly type: string
@@ -169,7 +194,8 @@ export interface WidgetGridScreen extends ScreenBase {
 }
 
 /** A screen this UI can draw. Entries of any other type or version never get this far. */
-export type UiScreen = TableTimelineScreen | WidgetGridScreen
+export type UiScreen =
+  TableTimelineScreen | WidgetGridScreen | ResourceBoardScreen | ResourceCalendarScreen
 
 /** A plain sidebar link from the app's navigation registry (RFC-0016 §8 answer 4). */
 export interface NavigationLink {
@@ -234,31 +260,6 @@ export const SCREEN_TEXT_CAPS: {
   readonly label: number
 } = Object.freeze({ title: 80, description: 200, group: 40, label: 80 })
 
-/** Control (`Cc`) and invisible format (`Cf`: bidi, zero-width) characters. */
-const UNSAFE_CHARACTERS = /[\p{Cc}\p{Cf}]/gu
-
-/**
- * Plain, single-line, bounded text: control and format characters removed (bidi overrides and
- * isolates can't reorder the text around a label), whitespace collapsed, at most `cap`
- * characters (`…` when cut). `undefined` when nothing is left. Never HTML-escaped: it is data,
- * drawn as a text node.
- *
- * @example
- * cleanText('Sales‮ report', 80) // 'Sales report'
- */
-export function cleanText(value: unknown, cap: number): string | undefined {
-  if (typeof value !== 'string') return undefined
-  // Cut first (a multi-megabyte label costs nothing), with room for removed characters.
-  const text = value
-    .slice(0, cap * 4)
-    .replace(UNSAFE_CHARACTERS, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-  if (text === '') return undefined
-  const characters = [...text]
-  return characters.length <= cap ? text : `${characters.slice(0, cap - 1).join('')}…`
-}
-
 /**
  * Whether `value` is a same-site absolute path (RFC-0016 §3.2): it starts with exactly one `/`,
  * every segment is `[A-Za-z0-9._~-]+` (never `.` or `..`), at most 200 characters, so no `?`,
@@ -299,41 +300,6 @@ export function isDataKey(value: unknown): value is string {
 }
 
 // ─── The parser ─────────────────────────────────────────────────────────────────────────────────
-
-type Rec = Readonly<Record<string, unknown>>
-const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v)
-
-/** Thrown inside the parser to drop the entry being read; the message says why. */
-class Drop extends Error {}
-
-const drop = (member: string, why: string): never => {
-  throw new Drop(`${member} ${why}`)
-}
-
-function text(value: unknown, member: string, cap: number): string {
-  return cleanText(value, cap) ?? drop(member, 'is not text')
-}
-
-function optText(value: unknown, member: string, cap: number): string | undefined {
-  return value === undefined ? undefined : text(value, member, cap)
-}
-
-function int(value: unknown, member: string, min: number, max: number): number {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max)
-    drop(member, `is not a whole number from ${min} to ${max}`)
-  return value as number
-}
-
-function list(value: unknown, member: string, min: number, max: number): readonly unknown[] {
-  if (!Array.isArray(value) || value.length < min || value.length > max)
-    drop(member, `is not a list of ${min} to ${max} entries`)
-  return value as readonly unknown[]
-}
-
-function rec(value: unknown, member: string): Rec {
-  if (!isRec(value)) drop(member, 'is not an object')
-  return value as Rec
-}
 
 function param(value: unknown, member: string): string {
   if (typeof value !== 'string' || !SCREEN_PARAM_PATTERN.test(value))
@@ -591,6 +557,9 @@ function widgetGrid(raw: Rec, base: ScreenBase): WidgetGridScreen {
 const KNOWN_TYPES: ReadonlyMap<string, number> = new Map([
   ['table-timeline', 1],
   ['widget-grid', 1],
+  // RFC-0037 §4.3 (`@strutvane/resource-views`): the first screen types that write (§4.6).
+  ['resource-board', 1],
+  ['resource-calendar', 1],
 ])
 
 /** One entry, validated, or a string that says why it was dropped. */
@@ -619,7 +588,16 @@ function parseScreen(raw: unknown): UiScreen | string {
       ...(description !== undefined ? { description } : {}),
       ...(sidebar !== undefined ? { nav: sidebar } : {}),
     }
-    return type === 'table-timeline' ? tableTimeline(raw, base) : widgetGrid(raw, base)
+    switch (type) {
+      case 'table-timeline':
+        return tableTimeline(raw, base)
+      case 'widget-grid':
+        return widgetGrid(raw, base)
+      case 'resource-board':
+        return resourceBoard(raw, base)
+      default:
+        return resourceCalendar(raw, base)
+    }
   } catch (error) {
     if (error instanceof Drop) return error.message
     throw error

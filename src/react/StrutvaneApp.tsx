@@ -22,8 +22,11 @@
  *   addressed by their route key (`/posts/hello-world`, decision #55), gated by capabilities;
  * - the command palette (Ctrl/Cmd+K), keyboard shortcuts (`?`), toasts with Undo;
  * - app routes (`routes`) that win over resource routes;
- * - the admin screens of add-ons from the manifest (RFC-0016: `table-timeline`, `widget-grid`), at
- *   their paths, in the sidebar and the command palette, and the manifest's navigation links;
+ * - the admin screens of add-ons from the manifest (RFC-0016: `table-timeline`, `widget-grid`;
+ *   RFC-0037: `resource-board`, `resource-calendar`), at their paths, in the sidebar and the
+ *   command palette, and the manifest's navigation links;
+ * - list view modes (`listViews`, RFC-0037 G3): a resource's list page switches between its table
+ *   and the boards and calendars over it;
  * - the account flows of `@strutvane/auth`: an impersonation banner with "Leave impersonation",
  *   the screen behind the mailed verification link (`/email/verify/:id/:hash`, confirmed by a
  *   POST), the password reset screens (`/forgot-password`, linked from sign-in, and the mailed
@@ -65,6 +68,7 @@ import {
 } from 'react'
 import { resolveEndpoints } from '../core/endpoints.ts'
 import { createHttpClient } from '../core/http-client.ts'
+import { type ListViewsConfig, listViewModes, splitListView } from '../core/list-views.ts'
 import { fetchManifest } from '../core/manifest-client.ts'
 import { formatMessage } from '../core/messages.ts'
 import {
@@ -97,9 +101,12 @@ import { CommandPalette, type PaletteAction } from './CommandPalette.tsx'
 import { defaultRegistry } from './defaults.ts'
 import { useIllustrations, useShellSlots, useSkins } from './design-hooks.ts'
 import { FORGOT_PASSWORD_PATH, ForgotPassword } from './ForgotPassword.tsx'
+import { ListViewSwitcher } from './ListViewSwitcher.tsx'
 import type { Crumb } from './PageHeading.tsx'
 import { usePasswordConfirmation } from './PasswordConfirmation.tsx'
 import { RESET_PASSWORD_PATH, ResetPassword } from './ResetPassword.tsx'
+import { ResourceBoard } from './ResourceBoard.tsx'
+import { ResourceCalendar } from './ResourceCalendar.tsx'
 import { ResourceDetail } from './ResourceDetail.tsx'
 import { ResourceForm } from './ResourceForm.tsx'
 import { ResourceList } from './ResourceList.tsx'
@@ -182,6 +189,20 @@ export interface StrutvaneAppProps {
   readonly brand?: PublicOverrides
   /** CSP nonce for the injected design stylesheet (decision #119). */
   readonly nonce?: string
+  /**
+   * The modes of resource list pages (hub RFC-0037 G3): per resource name, `'table'` and the ids
+   * of `resource-board` / `resource-calendar` screens over that resource, in order (the first is
+   * the default). A mode this actor can't use is left out; without an entry the list is a table.
+   *
+   * @example
+   * listViews={{ Deal: ['table', 'resource-views.pipeline'] }}
+   */
+  readonly listViews?: ListViewsConfig
+  /**
+   * The IANA time zone calendar screens show `timestamp` events in. Default: the browser's
+   * (RFC-0037 §11 Q6); pass the app's zone to pin it.
+   */
+  readonly timeZone?: string
 }
 
 type SessionState =
@@ -959,6 +980,7 @@ function Pages(
         client={props.screenClient}
         scope={[props.actor.id, props.actor.tenantId ?? '']}
         notFound={notFound}
+        {...(props.timeZone !== undefined ? { timeZone: props.timeZone } : {})}
       />
     )
   const match = matchResource(props.manifest.resources, segments)
@@ -974,20 +996,53 @@ function Pages(
   const [key, action] = match.rest
   if (key === undefined) {
     if (!resource.capabilities.list) return notFound
+    // A list page may have several modes (RFC-0037 G3); the chosen one is `?view=`, which the
+    // table's own list parameters never see.
+    const modes = listViewModes(resource, props.listViews, props.manifest)
+    const { mode, rest } = splitListView(search, modes)
+    const switcher = (
+      <ListViewSwitcher path={base} label={resource.pluralLabel} modes={modes} current={mode} />
+    )
+    const scopeKey = `${resource.path}\u0000${props.actor.id}\u0000${props.actor.tenantId ?? ''}`
+    if (mode.kind === 'screen')
+      return (
+        <>
+          {switcher}
+          {mode.screen.type === 'resource-board' ? (
+            <ResourceBoard
+              key={`${scopeKey}\u0000${mode.key}`}
+              screen={mode.screen}
+              notFound={notFound}
+            />
+          ) : (
+            <ResourceCalendar
+              key={`${scopeKey}\u0000${mode.key}`}
+              screen={mode.screen}
+              notFound={notFound}
+              {...(props.timeZone !== undefined ? { timeZone: props.timeZone } : {})}
+            />
+          )}
+        </>
+      )
+    const viewParam = mode.key === modes[0]?.key ? '' : `view=${encodeURIComponent(mode.key)}`
     return (
-      <ResourceList
-        key={resource.path}
-        resource={resource}
-        breadcrumbs={[home, listCrumb]}
-        initialSearch={search.replace(/^\?/, '')}
-        onSearchStringChange={(next) =>
-          navigate(`${base}${next ? `?${next}` : ''}`, { replace: true })
-        }
-        onCreate={() => navigate(`${base}/new`)}
-        onView={open}
-        onEdit={edit}
-        deletable
-      />
+      <>
+        {switcher}
+        <ResourceList
+          key={resource.path}
+          resource={resource}
+          breadcrumbs={[home, listCrumb]}
+          initialSearch={rest}
+          onSearchStringChange={(next) => {
+            const query = [viewParam, next].filter(Boolean).join('&')
+            navigate(`${base}${query ? `?${query}` : ''}`, { replace: true })
+          }}
+          onCreate={() => navigate(`${base}/new`)}
+          onView={open}
+          onEdit={edit}
+          deletable
+        />
+      </>
     )
   }
   if (key === 'new' && action === undefined) {

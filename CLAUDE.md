@@ -82,6 +82,18 @@ node ../tooling/scripts/sync.mjs --repo ui   # re-sync shared configs from tooli
   (timeline) / ≥ 30 s (grid), only while visible, paused after 429/503 until `Retry-After`; at
   most 4 widget requests at once; a 403/404 looks like an unknown path. The screen types are
   declared in ui until the framework peer moves to 0.5.
+- **Board and calendar screens** (hub RFC-0037 §4.6; `src/core/resource-views/`, `ResourceBoard.tsx`,
+  `ResourceCalendar.tsx`, `list-views.ts`; tests `test/core/resource-views*.test.ts`,
+  `test/screens-board.test.tsx`, `test/screens-calendar.test.tsx`, `test/list-views.test.tsx`): the
+  only screens that write. `sendMove` is the one write path: `PATCH` to the descriptor's `path`
+  (never the entry's), body copied once and checked by `assertMoveBody` (only `groupBy`/`position`
+  or `start`/`end`, scalar values), through `ResourceApi.update` (XSRF + idempotency key). The
+  entry is checked against this actor's descriptor first (`checkResourceView`): any mismatch is
+  "not available" with no request. Updates of one drop go one by one and stop at the first failure
+  (no compensating writes); one move per card in flight. `src/core/resource-views/{positions,
+  query,keyboard,state,calendar}.ts` are ports of `@strutvane/resource-views/client`, checked by its
+  vendored vectors (`test/fixtures/resource-views-client-vectors.json`; copy it again when the
+  add-on changes them). ui never imports that add-on.
 - **Design hooks from the Strata review** (`test/strata-followups.test.tsx`,
   `test/design/custom-properties.test.ts`): `<html data-sv-theme>` follows the theme (outermost
   provider only, restored on unmount; `documentTheme={false}` opts out and drops the `:root` rule);

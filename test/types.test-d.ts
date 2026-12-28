@@ -145,12 +145,12 @@ describe('admin screens (RFC-0016)', () => {
       void screen.layout
       // @ts-expect-error: readonly
       screen.rowKey = 'x'
-    } else {
+    } else if (screen.type === 'widget-grid') {
       expectTypeOf(screen.layout.endpoint).toEqualTypeOf<string>()
       // @ts-expect-error: readonly
       screen.layout.endpoint = '//evil.example'
     }
-    // @ts-expect-error: only the two known types are UiScreens
+    // @ts-expect-error: only the known types are UiScreens
     const kanban: Screen = { id: 'k', type: 'kanban', typeVersion: 1, path: '/k', title: 'K' }
     void kanban
     expectTypeOf(core.screensOf).returns.toEqualTypeOf<readonly Screen[]>()
@@ -173,5 +173,76 @@ describe('admin screens (RFC-0016)', () => {
   test('ScreenPage takes a screen, a client and a scope', async () => {
     const { ScreenPage } = await import('../src/react/index.ts')
     expectTypeOf(ScreenPage).parameter(0).toHaveProperty('scope').toEqualTypeOf<readonly string[]>()
+  })
+})
+
+describe('board and calendar screens (RFC-0037)', () => {
+  test('the new types narrow, are readonly, and keep optional members absent-or-set', () => {
+    type Screen = import('../src/core/index.ts').UiScreen
+    const screen = {} as Screen
+    if (screen.type === 'resource-board') {
+      expectTypeOf(screen.lanes[0]?.value).toEqualTypeOf<string | undefined>()
+      expectTypeOf(screen.positionKind).toEqualTypeOf<'integer' | 'double' | undefined>()
+      // @ts-expect-error: readonly
+      screen.groupBy = 'role'
+      // @ts-expect-error: a board has no start
+      void screen.start
+    } else if (screen.type === 'resource-calendar') {
+      expectTypeOf(screen.views).toEqualTypeOf<readonly ('month' | 'week')[]>()
+      expectTypeOf(screen.slotMinutes).toEqualTypeOf<15 | 30 | 60>()
+      // @ts-expect-error: readonly
+      screen.start = 'created_at'
+    }
+  })
+
+  test('sendMove needs the descriptor path and a scalar body; MoveView needs its type', async () => {
+    const core = await import('../src/core/index.ts')
+    type Input = import('../src/core/index.ts').SendMoveInput
+    expectTypeOf<Input['resource']>().toEqualTypeOf<
+      Pick<import('@strutvane/framework/contracts').ResourceDescriptor, 'path'>
+    >()
+    expectTypeOf(core.sendMove).returns.toEqualTypeOf<Promise<ApiRecord>>()
+    const api = {} as ResourceApi
+    const view: import('../src/core/index.ts').MoveView = {
+      type: 'resource-board',
+      groupBy: 'stage',
+    }
+    // @ts-expect-error: a body value must be text, a number or null
+    const body: import('../src/core/index.ts').MoveBody = { stage: { $ne: 1 } }
+    void core.sendMove({ api, resource: { path: 'deals' }, view, key: '1', body })
+    // @ts-expect-error: the path comes from the descriptor, so `resource` is required
+    void core.sendMove({ api, view, key: '1', body: { stage: 'won' } })
+    // @ts-expect-error: a move view names its type
+    const untyped: import('../src/core/index.ts').MoveView = { groupBy: 'stage' }
+    void untyped
+  })
+
+  test('checkResourceView is a discriminated result; listViews config is per resource name', async () => {
+    const core = await import('../src/core/index.ts')
+    const result = core.checkResourceView({} as import('../src/core/index.ts').ResourceViewScreen, {
+      resources: [],
+    })
+    if (result.ok) expectTypeOf(result.movable).toEqualTypeOf<boolean>()
+    else
+      expectTypeOf(result.problem.kind).toEqualTypeOf<
+        | 'no_resource'
+        | 'not_listable'
+        | 'unknown_field'
+        | 'not_sortable'
+        | 'not_enum'
+        | 'unknown_lane'
+      >()
+    expectTypeOf<import('../src/core/index.ts').ListViewsConfig>().toEqualTypeOf<
+      Readonly<Record<string, readonly string[]>>
+    >()
+    const { StrutvaneApp, ResourceCalendar } = await import('../src/react/index.ts')
+    expectTypeOf(StrutvaneApp).parameter(0).toHaveProperty('listViews')
+    expectTypeOf(ResourceCalendar)
+      .parameter(0)
+      .toHaveProperty('timeZone')
+      .toEqualTypeOf<string | undefined>()
+    // @ts-expect-error: modes are names, not components
+    const bad: import('../src/core/index.ts').ListViewsConfig = { Deal: [1] }
+    void bad
   })
 })

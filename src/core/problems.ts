@@ -34,10 +34,16 @@ export const INTERNAL_ERROR_CODE = 'internal_error'
 /** Thrown by the HTTP client when a request fails. Always carries a well-formed Problem. */
 export class ApiProblemError extends Error {
   readonly problem: Problem
-  constructor(problem: Problem, options?: ErrorOptions) {
+  /**
+   * The response's raw `Retry-After` header (429, 503), when the HTTP client saw one. Raw, because
+   * each caller reads it by its own rule (seconds or an HTTP date, its own cap).
+   */
+  readonly retryAfter: string | undefined
+  constructor(problem: Problem, options?: ErrorOptions & { readonly retryAfter?: string | null }) {
     super(problem.detail ?? problem.title, options)
     this.name = 'ApiProblemError'
     this.problem = problem
+    this.retryAfter = options?.retryAfter ?? undefined
   }
 }
 
