@@ -27,7 +27,17 @@ view-mode registry (`listViews`). Minor changeset `board-calendar-screens.md`; n
 - `checkResourceView` also checks the written columns' types; lane label keys only from `resource-views.*`.
 - Tests after the fixes: board 34, calendar 17, core 55, vectors 41, list views 3, types 15 (agent-reported).
 
-## Next
+## 2026-12-29 finishing pass
+- Branch already contains origin/main 85e355a (nothing to merge).
+- Self-review: no `dangerouslySetInnerHTML`/`innerHTML`, no `console.*`, no `any`, no non-null assertions in the
+  new code; no link is built from entry data (only `listViewHref` from validated screen ids).
+- Added a calendar hostile-title test (markup, bidi and control characters stay plain text in the grid and the
+  live region), mirroring the board's. Calendar suite 18.
+- Gate (lane a, `capped.cmd`, after `npm ci`), 3 runs in a row, all exit 0: 62 files / 1,269 tests each;
+  coverage (stmts/branches/funcs/lines) 95.65/90.18/97.06/97.58, 95.66/90.20/97.06/97.58, 95.65/90.20/97.06/97.58.
+- PR to main opened (held; do not merge until the lead says so).
+
+## Next (historical; the gate now runs under lane a)
 1. Gate under lane b: `npm ci`, then `npm run ci` 3x in a row via
    `cmd //c "C:\personal_projects\strutvane\packages\_work\capped-b.cmd npm run ci"` with the
    `.gate-lock-b` mkdir lock (always rmdir).

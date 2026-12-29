@@ -518,3 +518,37 @@ describe('resource-calendar: retries, paging bounds, in-flight moves', () => {
     await waitFor(() => expect(visitCalls(server).length).toBeGreaterThan(before))
   })
 })
+
+describe('resource-calendar: hostile data', () => {
+  it('titles are plain text: no markup, bidi or control characters reach the grid or the live region', async () => {
+    const server = viewServer()
+    server.visits = [
+      {
+        id: 'h1',
+        title: '<img src=x onerror=alert(1)>\u202Eevil\u0007',
+        starts_at: '2026-03-10T08:00:00.000Z',
+        ends_at: '2026-03-10T09:00:00.000Z',
+      },
+      {
+        id: 'h2',
+        title: '',
+        starts_at: '2026-03-12T08:00:00.000Z',
+        ends_at: '2026-03-12T09:00:00.000Z',
+      },
+    ]
+    app(server)
+    await screen.findByRole('heading', { level: 1, name: 'Visits' }, { timeout: 3000 })
+    const first = await screen.findByRole(
+      'listitem',
+      { name: '<img src=x onerror=alert(1)> evil' },
+      { timeout: 3000 },
+    )
+    expect(document.querySelector('[data-sv-part="calendar-grid"] img')).toBeNull()
+    expect(screen.getByRole('listitem', { name: '#h2' })).toBeInTheDocument()
+    first.focus()
+    await userEvent.setup().keyboard(' ')
+    await waitFor(() => expect(live().textContent).toContain('<img src=x onerror=alert(1)> evil'))
+    expect(live().textContent).not.toContain('\u202E')
+    expect(live().textContent).not.toContain('\u0007')
+  })
+})
