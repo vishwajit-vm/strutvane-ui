@@ -8,6 +8,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { userEvent } from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { StrutvaneApp } from '../src/react/StrutvaneApp.tsx'
+import { holdTimers } from './fixtures/held-timers.ts'
 import { ALL, resource } from './fixtures/manifest.ts'
 import {
   boardEntry,
@@ -617,15 +618,24 @@ describe('resource-board: retries and in-flight moves', () => {
   it('a 429 does not reload at once; the lanes reload after Retry-After', async () => {
     const server = viewServer()
     server.respond = (_url, method) =>
-      method === 'PATCH' ? problem(429, 'too_many_requests', {}, { 'retry-after': '1' }) : undefined
+      method === 'PATCH' ? problem(429, 'too_many_requests', {}, { 'retry-after': '7' }) : undefined
     app(server)
     await ready()
-    card('lead deal 1').focus()
-    await userEvent.setup().keyboard(' {ArrowRight} ')
-    await waitFor(() => expect(notice()).toContain('try again in 1 second'))
-    await new Promise((r) => setTimeout(r, 300))
-    expect(listCalls(server)).toHaveLength(3)
-    await waitFor(() => expect(listCalls(server)).toHaveLength(5), { timeout: 2500 })
+    await waitFor(() => expect(listCalls(server)).toHaveLength(3))
+    // Only the 7-second timers are held: the check below can't race the wall clock.
+    const timers = holdTimers(7000)
+    try {
+      card('lead deal 1').focus()
+      await userEvent.setup().keyboard(' {ArrowRight} ')
+      await waitFor(() => expect(notice()).toContain('try again in 7 seconds'))
+      await waitFor(() => expect(timers.pending()).toBeGreaterThan(0))
+      expect(listCalls(server)).toHaveLength(3)
+      await act(async () => timers.release())
+      // Both lanes of the move reload once the wait is over, and only then.
+      await waitFor(() => expect(listCalls(server)).toHaveLength(5))
+    } finally {
+      timers.restore()
+    }
   })
 
   it('a lane refused with 429 offers Retry only after Retry-After', async () => {
@@ -635,19 +645,26 @@ describe('resource-board: retries and in-flight moves', () => {
       url.pathname === '/api/deals' &&
       url.searchParams.get('filter[stage][eq]') === 'won' &&
       throttle
-        ? problem(429, 'too_many_requests', {}, { 'retry-after': '1' })
+        ? problem(429, 'too_many_requests', {}, { 'retry-after': '7' })
         : undefined
-    app(server)
-    const alert = await within(await waitFor(() => lane('Won'))).findByRole(
-      'alert',
-      {},
-      { timeout: 3000 },
-    )
-    expect(within(alert).queryByRole('button', { name: 'Retry' })).toBeNull()
-    const retry = await within(alert).findByRole('button', { name: 'Retry' }, { timeout: 2500 })
-    throttle = false
-    await userEvent.setup().click(retry)
-    await waitFor(() => expect(screen.getByText('won deal 1')).toBeInTheDocument())
+    const timers = holdTimers(7000)
+    try {
+      app(server)
+      const alert = await within(await waitFor(() => lane('Won'))).findByRole(
+        'alert',
+        {},
+        { timeout: 3000 },
+      )
+      await waitFor(() => expect(timers.pending()).toBeGreaterThan(0))
+      expect(within(alert).queryByRole('button', { name: 'Retry' })).toBeNull()
+      await act(async () => timers.release())
+      const retry = await within(alert).findByRole('button', { name: 'Retry' })
+      throttle = false
+      await userEvent.setup().click(retry)
+      await waitFor(() => expect(screen.getByText('won deal 1')).toBeInTheDocument())
+    } finally {
+      timers.restore()
+    }
   })
 
   it('a drop that would shift a card with its own move in flight is refused', async () => {

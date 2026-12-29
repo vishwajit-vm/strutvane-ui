@@ -35,7 +35,17 @@ view-mode registry (`listViews`). Minor changeset `board-calendar-screens.md`; n
   live region), mirroring the board's. Calendar suite 18.
 - Gate (lane a, `capped.cmd`, after `npm ci`), 3 runs in a row, all exit 0: 62 files / 1,269 tests each;
   coverage (stmts/branches/funcs/lines) 95.65/90.18/97.06/97.58, 95.66/90.20/97.06/97.58, 95.65/90.20/97.06/97.58.
-- PR to main opened (held; do not merge until the lead says so).
+- PR to main opened: vishwajit-vm/strutvane-ui#24 (held; do not merge until the lead says so).
+
+## 2026-12-29 flaky 429 tests made deterministic
+- The coordinator's gate failed once under load: board "a 429 does not reload at once" saw 5 list calls
+  where 3 were expected. src was right (the reload waits `Retry-After`); the test raced a real 1 s timer
+  with a `waitFor` poll plus a 300 ms sleep. Proof: making the reload immediate fails the new test.
+- Fix (tests only): `test/fixtures/held-timers.ts` holds only the `setTimeout`s of one exact delay
+  (7 000 ms, `Retry-After: 7`) until the test releases them; everything else runs for real. Used by the
+  board's two 429 tests (move reload, lane Retry) and a new calendar 429 move test (it had none).
+- Evidence: board+calendar 53/53 x20 in a row; once more 53/53 while `npm run ci` ran in parallel; the
+  full gate once (lane a, capped): 62 files / 1,270 tests, coverage 95.70/90.24/97.12/97.61, exit 0.
 
 ## Next (historical; the gate now runs under lane a)
 1. Gate under lane b: `npm ci`, then `npm run ci` 3x in a row via

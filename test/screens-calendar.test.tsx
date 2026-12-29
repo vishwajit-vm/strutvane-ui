@@ -13,6 +13,7 @@ import {
   resolveTimeZone,
 } from '../src/react/ResourceCalendar.tsx'
 import { StrutvaneApp } from '../src/react/StrutvaneApp.tsx'
+import { holdTimers } from './fixtures/held-timers.ts'
 import { field, resource } from './fixtures/manifest.ts'
 import {
   calendarEntry,
@@ -477,6 +478,30 @@ describe('resource-calendar: retries, paging bounds, in-flight moves', () => {
       { timeout: 3000 },
     )
     expect(visitCalls(server).length).toBeLessThanOrEqual(4)
+  })
+
+  it('a 429 rolls back and reloads the range only after Retry-After', async () => {
+    const server = viewServer()
+    server.visits = visits()
+    server.respond = (_url, method) =>
+      method === 'PATCH' ? problem(429, 'too_many_requests', {}, { 'retry-after': '7' }) : undefined
+    app(server)
+    await ready()
+    await waitFor(() => expect(visitCalls(server)).toHaveLength(2))
+    // Only the 7-second timers are held: the check below can't race the wall clock.
+    const timers = holdTimers(7000)
+    try {
+      event('Site visit').focus()
+      await userEvent.setup().keyboard(' {ArrowRight} ')
+      await waitFor(() => expect(notice()).toContain('try again in 7 seconds'))
+      expect(within(day('2026-03-10')).getByRole('listitem', { name: 'Site visit' })).toBeVisible()
+      await waitFor(() => expect(timers.pending()).toBeGreaterThan(0))
+      expect(visitCalls(server)).toHaveLength(2)
+      await act(async () => timers.release())
+      await waitFor(() => expect(visitCalls(server)).toHaveLength(4))
+    } finally {
+      timers.restore()
+    }
   })
 
   it('a second drag of an event whose move is still out sends nothing, even after a reload', async () => {
