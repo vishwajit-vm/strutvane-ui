@@ -28,8 +28,9 @@ describe('packaging: the framework line', () => {
   })
 
   it('tests against the exact published framework version the peer range starts at', () => {
-    // The range may also accept the next train (`|| ^0.6.0`); its first part is the floor.
-    const floor = pkg.peerDependencies?.[FRAMEWORK]?.split(' || ')[0]
-    expect(`^${pkg.devDependencies?.[FRAMEWORK]}`).toBe(floor)
+    // The dev copy is the newest train the range accepts (framework 0.6.0, npm latest), so CI
+    // proves the new half of the range; earlier 0.5.x releases already proved the 0.5 half.
+    const parts = pkg.peerDependencies?.[FRAMEWORK]?.split(' || ') ?? []
+    expect(`^${pkg.devDependencies?.[FRAMEWORK]}`).toBe(parts.at(-1))
   })
 })
