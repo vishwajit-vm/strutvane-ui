@@ -22,12 +22,14 @@ const pkg = JSON.parse(
 ) as Manifest
 
 describe('packaging: the framework line', () => {
-  it('peer-depends on framework 0.5 (the 0.5 core train) and never bundles its own copy', () => {
+  it('peer-depends on framework 0.5 or 0.6 (the core train) and never bundles its own copy', () => {
     expect(pkg.dependencies?.[FRAMEWORK]).toBeUndefined()
-    expect(pkg.peerDependencies?.[FRAMEWORK]).toBe('^0.5.0')
+    expect(pkg.peerDependencies?.[FRAMEWORK]).toBe('^0.5.0 || ^0.6.0')
   })
 
   it('tests against the exact published framework version the peer range starts at', () => {
-    expect(`^${pkg.devDependencies?.[FRAMEWORK]}`).toBe(pkg.peerDependencies?.[FRAMEWORK])
+    // The range may also accept the next train (`|| ^0.6.0`); its first part is the floor.
+    const floor = pkg.peerDependencies?.[FRAMEWORK]?.split(' || ')[0]
+    expect(`^${pkg.devDependencies?.[FRAMEWORK]}`).toBe(floor)
   })
 })
