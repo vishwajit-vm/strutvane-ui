@@ -4,7 +4,8 @@
  * Manifest loading and validation, the list-query state and its URL form, the one filter builder,
  * client validation, issue routing, problem handling, the message formatter, the widget/cell
  * registry, the HTTP and session clients (with the CSRF header), the step-up retry, the sidebar
- * model, the shortcut rule and list preferences. Nothing here imports React, so another renderer can reuse it.
+ * model, the shortcut rule, list preferences, and the board/calendar screens' entry check and
+ * write path (RFC-0037). Nothing here imports React, so another renderer can reuse it.
  *
  * @module
  */
@@ -77,6 +78,15 @@ export {
   pageWindow,
   toListQuery,
 } from './list-state.ts'
+export {
+  LIST_VIEW_PARAM,
+  type ListViewMode,
+  type ListViewsConfig,
+  listViewHref,
+  listViewModes,
+  splitListView,
+  TABLE_VIEW,
+} from './list-views.ts'
 export {
   type FetchManifestOptions,
   fetchManifest,
@@ -153,6 +163,32 @@ export {
   type UiResourceExtensions,
   withUiExtensions,
 } from './resource-extensions.ts'
+export {
+  checkResourceView,
+  type ResourceViewCheck,
+  type ResourceViewProblem,
+} from './resource-views/entry.ts'
+export {
+  assertMoveBody,
+  boardMoveBody,
+  calendarMoveBody,
+  type MoveBody,
+  MoveBodyError,
+  type MoveView,
+  moveColumns,
+  type SendMoveInput,
+  sendMove,
+} from './resource-views/moves.ts'
+export {
+  BOARD_SCREEN_TYPE,
+  type BoardLane,
+  CALENDAR_SCREEN_TYPE,
+  type CalendarViewName,
+  type PositionKind,
+  type ResourceBoardScreen,
+  type ResourceCalendarScreen,
+  type ResourceViewScreen,
+} from './resource-views/screens.ts'
 export {
   createLimiter,
   createScreenClient,

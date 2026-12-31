@@ -29,6 +29,18 @@ export interface MutationOptions {
 /** The API surface the renderer depends on. Paths are resource paths, e.g. `"invoices"`. */
 export interface ResourceApi {
   list(path: string, query: ListQuery, signal?: AbortSignal): Promise<ListResult<ApiRecord>>
+  /**
+   * `GET {path}?{search}` with a query string the caller built in the resource list wire format
+   * (ADR-0011), for lists a `ListQuery` can't express: the board and calendar screens (hub
+   * RFC-0037 §5.1) ask for `fields=` and `page[total]=true` with exactly the parameters the
+   * reference vectors fix. Optional: without it those screens show "not available" (fail closed)
+   * instead of sending a different request. Reads are retried like `list`.
+   */
+  listSearch?(
+    path: string,
+    search: URLSearchParams,
+    signal?: AbortSignal,
+  ): Promise<ListResult<ApiRecord>>
   get(path: string, id: string, signal?: AbortSignal): Promise<ApiRecord>
   create(
     path: string,
