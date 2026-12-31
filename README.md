@@ -28,7 +28,7 @@ A new app gets this package from `npm create strutvane`, which also installs the
 npm install @strutvane/ui
 ```
 
-It needs the peer **`@strutvane/framework` `^0.5.0`** (ui 0.5 goes with framework 0.5), React 19 and a design such as `@strutvane/design-crisp`.
+It needs the peer **`@strutvane/framework` `^0.5.0 || ^0.6.0`** (framework 0.5 or 0.6), React 19 and a design such as `@strutvane/design-crisp`.
 
 ## Entry points
 
