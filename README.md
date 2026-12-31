@@ -11,6 +11,8 @@
 
 </div>
 
+**npm:** [`@strutvane/ui`](https://www.npmjs.com/package/@strutvane/ui) · **Changelog:** [CHANGELOG.md](CHANGELOG.md) · **Docs:** [strutvane-docs.vercel.app](https://strutvane-docs.vercel.app/)
+
 > [!NOTE]
 > **Status: released as plain 0.x on npm (see the badge); API changes are listed in the [CHANGELOG](CHANGELOG.md).** v2 splits the UI into behaviour (this package) and look (a design package: Crisp, Vivid, or your own). Upgrading from 0.1? Read [docs/migrating-from-v1.md](docs/migrating-from-v1.md).
 
