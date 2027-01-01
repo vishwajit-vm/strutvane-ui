@@ -10,6 +10,7 @@ import { matchPath } from '../src/react/router.tsx'
 import { StrutvaneApp } from '../src/react/StrutvaneApp.tsx'
 import { manifest } from './fixtures/manifest.ts'
 import { axeViolations, customers } from './helpers.tsx'
+import { chooseFromUserMenu, switchWorkspace, userMenuButton } from './menu-helpers.ts'
 
 const TENANT = '0190a000-0000-7000-8000-00000000000a'
 
@@ -325,10 +326,9 @@ describe('<StrutvaneApp>', () => {
     const server = fakeServer({ signedIn: true, tenants: 2 })
     app(server)
     const user = userEvent.setup()
-    const select = await screen.findByRole('combobox', { name: 'Workspace' })
-    await user.selectOptions(select, TENANT)
+    await switchWorkspace(user, 'Workspace 1')
     await waitFor(() => expect(server.calls).toContain('POST /api/v1/auth/switch-tenant'))
-    await user.click(screen.getByRole('button', { name: 'Sign out' }))
+    await chooseFromUserMenu(user, 'Sign out')
     expect(await screen.findByRole('heading', { name: 'Sign in to Northwind' })).toBeInTheDocument()
   })
 
@@ -345,10 +345,7 @@ describe('<StrutvaneApp>', () => {
     try {
       app(server)
       const user = userEvent.setup()
-      if (tenants > 1) {
-        const select = await screen.findByRole('combobox', { name: 'Workspace' })
-        await user.selectOptions(select, TENANT)
-      }
+      if (tenants > 1) await switchWorkspace(user, 'Workspace 1')
       expect(
         await screen.findByText('Could not switch the workspace. Please try again.'),
       ).toBeInTheDocument()
@@ -381,12 +378,17 @@ describe('<StrutvaneApp>', () => {
       const user = userEvent.setup()
       await settled(server)
       await screen.findByRole('heading', { name: 'Welcome to Northwind' })
-      await user.click(screen.getByRole('button', { name: 'Sign out' }))
+      await chooseFromUserMenu(user, 'Sign out')
       expect(
         await screen.findByText('Could not sign out. You are still signed in; please try again.'),
       ).toBeInTheDocument()
       expect(screen.queryByRole('heading', { name: 'Sign in to Northwind' })).toBeNull()
-      expect(screen.getByRole('button', { name: 'Sign out' })).toBeEnabled()
+      // Still offered (not stuck on "signing out"): the menu's Sign out is enabled again.
+      await user.click(await userMenuButton())
+      expect(screen.getByRole('menuitem', { name: 'Sign out' })).not.toHaveAttribute(
+        'aria-disabled',
+      )
+      await user.keyboard('{Escape}')
       await new Promise((resolve) => setTimeout(resolve, 20))
       expect(unhandled).toEqual([])
     } finally {
@@ -400,7 +402,7 @@ describe('<StrutvaneApp>', () => {
     const user = userEvent.setup()
     await settled(server)
     await screen.findByRole('heading', { name: 'Welcome to Northwind' })
-    await user.click(screen.getByRole('button', { name: 'Sign out' }))
+    await chooseFromUserMenu(user, 'Sign out')
     expect(await screen.findByRole('heading', { name: 'Sign in to Northwind' })).toBeInTheDocument()
   })
 

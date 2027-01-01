@@ -2,19 +2,33 @@
 import type { FieldDescriptor, ListQuery, ResourceManifest } from '@strutvane/framework/contracts'
 import { describe, expectTypeOf, test } from 'vitest'
 import {
+  type AccountClient,
+  type AccountFeatures,
+  type AccountState,
   type ApiRecord,
   type BuildResult,
   buildFilter,
   createHttpClient,
+  encodeQr,
   type ListState,
   mergeRegistry,
+  type PasswordChange,
   parseManifest,
+  type QrOptions,
   type Registry,
   type ResourceApi,
   resolveWidget,
   type SimpleFilter,
 } from '../src/core/index.ts'
-import type { Cell, UiOverrides, Widget, WidgetProps } from '../src/react/index.ts'
+import {
+  type Cell,
+  type UiOverrides,
+  type UserMenuEntry,
+  type UserMenuItem,
+  userMenuEntries,
+  type Widget,
+  type WidgetProps,
+} from '../src/react/index.ts'
 
 declare const field: FieldDescriptor
 
@@ -245,5 +259,48 @@ describe('board and calendar screens (RFC-0037)', () => {
     // @ts-expect-error: modes are names, not components
     const bad: import('../src/core/index.ts').ListViewsConfig = { Deal: [1] }
     void bad
+  })
+})
+
+declare const account: AccountClient
+
+describe('the account API (user menu, profile, security)', () => {
+  test('UserMenuItem: a label and either an in-app link or an action; nothing else', () => {
+    const ok: UserMenuItem[] = [
+      { id: 'billing', label: 'Billing', to: '/billing', permission: 'billing.view' },
+      { id: 'help', label: 'Help', onSelect: () => undefined },
+    ]
+    expectTypeOf(userMenuEntries(ok, undefined)).toEqualTypeOf<UserMenuEntry[]>()
+    // @ts-expect-error: the label is plain text, not markup
+    const markup: UserMenuItem = { id: 'x', label: 1, to: '/x' }
+    // @ts-expect-error: an unknown key (no `href` escape hatch)
+    const href: UserMenuItem = { id: 'x', label: 'X', href: 'https://x.test' }
+    expectTypeOf(markup).toEqualTypeOf(href)
+  })
+
+  test('UserMenuEntry is a closed union', () => {
+    // @ts-expect-error: a link needs `to`
+    const link: UserMenuEntry = { kind: 'link', id: 'a', label: 'A' }
+    // @ts-expect-error: a radio item must say whether it is checked
+    const radio: UserMenuEntry = { kind: 'radio', id: 'a', label: 'A', onSelect: () => undefined }
+    expectTypeOf(link).toEqualTypeOf(radio)
+  })
+
+  test('the account client returns typed shapes; features are booleans or null', () => {
+    expectTypeOf(account.features).returns.resolves.toEqualTypeOf<AccountFeatures | null>()
+    expectTypeOf(account.state).returns.resolves.toEqualTypeOf<AccountState | null>()
+    expectTypeOf(account.revokeOtherSessions).returns.resolves.toBeNumber()
+    expectTypeOf(account.changePassword).parameter(0).toEqualTypeOf<PasswordChange>()
+    // @ts-expect-error: the new password is required
+    const change: PasswordChange = { current: 'x' }
+    expectTypeOf(change).toEqualTypeOf<PasswordChange>()
+  })
+
+  test('encodeQr takes a known level and returns a square of booleans', () => {
+    expectTypeOf(encodeQr).returns.toHaveProperty('modules')
+    expectTypeOf<QrOptions['errorCorrection']>().toEqualTypeOf<'L' | 'M' | 'Q' | 'H' | undefined>()
+    // @ts-expect-error: not a QR error-correction level
+    const level: QrOptions = { errorCorrection: 'X' }
+    expectTypeOf(level).toEqualTypeOf<QrOptions>()
   })
 })

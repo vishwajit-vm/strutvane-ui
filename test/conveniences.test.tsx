@@ -11,6 +11,7 @@ import { StrutvaneApp } from '../src/react/StrutvaneApp.tsx'
 import { createReferenceApi } from '../src/testing/reference-api.ts'
 import { debounceClock } from './debounce-clock.ts'
 import { axeViolations } from './helpers.tsx'
+import { chooseFromUserMenu } from './menu-helpers.ts'
 
 // Search-as-you-type runs on a manual clock (see debounce-clock.ts): no test depends on machine speed.
 vi.mock('../src/react/relations.ts', async (importOriginal) => ({
@@ -303,7 +304,7 @@ describe('shell', () => {
   test('the theme switch changes the theme and remembers it', async () => {
     const { user } = start('/posts')
     await onList()
-    await user.selectOptions(screen.getByLabelText('Theme'), 'dark')
+    await chooseFromUserMenu(user, 'Dark')
     expect(document.querySelector('[data-sv-design]')?.getAttribute('data-sv-theme')).toBe('dark')
     expect(localStorage.getItem('strutvane:theme')).toBe('dark')
   })
@@ -341,7 +342,7 @@ describe('shell', () => {
   test('sign out goes to the sign-in screen only once the server confirmed it', async () => {
     const { user, api } = start('/posts')
     await onList()
-    await user.click(screen.getByRole('button', { name: 'Sign out' }))
+    await chooseFromUserMenu(user, 'Sign out')
     await screen.findByRole('heading', { name: 'Sign in to Reference' })
     expect(api.requests.some((r) => r.path === '/api/auth/sign-out')).toBe(true)
   })

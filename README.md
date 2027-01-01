@@ -70,6 +70,8 @@ export function App() {
 | `authUrl`, `manifestUrl` | `{apiUrl}/auth`, `{origin}/.well-known/strutvane.json` | Move one of them when the app serves it elsewhere; the others stay derived from `apiUrl` |
 | `tenancy` | `true` | `false` for an app without teams: no `{auth}/tenants` request |
 | `impersonation` | `true` | Ask auth for a running impersonation (`GET {auth}/user`) and show its banner; `false` never asks |
+| `account` | `true` | The signed-in person's **Profile** (`/user/profile`) and **Security** (`/user/security`) pages, linked from the user menu; `false` removes both (the user menu stays). With `account` and `impersonation` both `false`, `GET {auth}/user` is never asked |
+| `userMenuItems` | `[]` | Your entries in the user menu, after Profile and Security: `{ id, label, to }` (an in-app path; anything else is left out) or `{ id, label, onSelect }`, each optionally `permission`, shown only when `can(permission)` is true |
 | `passwordReset` | `true` | Auth has password reset on: sign-in links to `/forgot-password`, and `/forgot-password` and `/reset-password/:token` show their screens; `false` removes all three |
 | `appName` | `Strutvane` | Sidebar, document title and sign-in screen |
 | `design`, `brand`, `nonce` | plain, none, none | The design, the public override tokens (`brandHue`, `fontSans`, `radius`, `density`), the CSP nonce of the injected stylesheet. Ignored inside your own `<DesignProvider>` |
@@ -80,7 +82,33 @@ export function App() {
 | `auth` | `true` | Use the `@strutvane/auth` session endpoints; `false` for an API without them |
 | `credentials`, `headers`, `xsrf`, `fetch` | | Transport: cookie policy, extra headers, CSRF settings (`false` for bearer APIs), a custom fetch |
 
-Routes: `/` (home), `/login` (signed out, every path shows the sign-in screen in place, so a deep link opens its page after signing in; signed in, `/login` replaces itself with `/`, unless one of your `routes` claims it), `/:resource`, `/:resource/new`, `/:resource/:key`, `/:resource/:key/edit`, where `:key` is the record's route key (a slug, decision #55) or its id, plus `/email/verify/:id/:hash` (the mailed verification link), `/forgot-password` and `/reset-password/:token` (password reset), all below.
+Routes: `/` (home), `/user/profile` and `/user/security` (the account pages, below; one of your `routes` at the same path wins), `/login` (signed out, every path shows the sign-in screen in place, so a deep link opens its page after signing in; signed in, `/login` replaces itself with `/`, unless one of your `routes` claims it), `/:resource`, `/:resource/new`, `/:resource/:key`, `/:resource/:key/edit`, where `:key` is the record's route key (a slug, decision #55) or its id, plus `/email/verify/:id/:hash` (the mailed verification link), `/forgot-password` and `/reset-password/:token` (password reset), all below.
+
+### The user menu, Profile and Security (`@strutvane/auth`)
+
+With auth on, the top bar ends in the **user menu** (the default; there is no bare "Sign out" button any more): a button with the person's initials and name that opens a menu (WAI-ARIA menu button: Enter, Space and the arrows open it; arrows, Home/End and a first letter move; Escape closes and puts focus back; a press outside closes). It says **who is signed in** (name and email, from `GET {auth}/user`), their **platform roles**, the **current workspace** and their role in it, and, while an admin impersonates them, "Signed in by … (impersonation)" with **Leave impersonation**. Then **Profile**, **Security**, your `userMenuItems`, the **theme** (System, Light, Dark) and **Sign out**. Role names read from the catalog key `ui.role.<name>` when you add one (`overrides.messages`), else `billing_admin` shows as "Billing admin".
+
+```tsx
+<StrutvaneApp
+  apiUrl="/api"
+  can={(permission) => permissions.has(permission)}
+  userMenuItems={[
+    { id: 'billing', label: 'Billing', to: '/billing', permission: 'billing.view' },
+    { id: 'help', label: 'Help', onSelect: () => openHelp() },
+  ]}
+/>
+```
+
+Next to it, with teams on, the **workspace switcher** replaces the old select: the current workspace is named on the button and marked in the list; from 8 workspaces on, a search field filters by name or slug (case and accents ignored); the list is sorted with the current one first, then by name (numbers in order: Branch 2 before Branch 10), and shows at most 50 at a time with "Showing 50 of 150. Type to narrow the list." It lists the workspaces auth returns for this person (`GET {auth}/tenants`, memberships only) and switches with `POST {auth}/switch-tenant`; a platform admin who is not a member of a workspace does not see it here (auth has no cross-workspace route for that yet, strutvane-auth#72, and ui never invents one).
+
+- **Profile** (`/user/profile`): name and email with "Verified" / "Not verified" and **Send the verification email again** (`POST {auth}/email/verification-notification`, when auth sends verification mails), the roles across the app and in the current workspace, the person's workspaces, and a link to Security. Name and email are read-only: auth 0.5.9 has no route to change them (strutvane-auth#71).
+- **Security** (`/user/security`): one section per feature auth reports on (`GET {auth}/features`; an older auth without the report shows every section, and a section whose route answers 404 hides itself):
+  - **Password**: current, new and confirm (checked here before sending); `PUT {auth}/user/password`; a wrong current password, auth's password rules (`weak_password` issues) and success ("your other devices were signed out") each say so on the right field.
+  - **Two-factor authentication**: set up (`POST {auth}/user/two-factor-authentication`) shows a **QR code** drawn in the page (the key is never sent anywhere to be drawn), the key as text with Copy, and a link for an authenticator app on this device; the code (`POST {auth}/user/confirmed-two-factor-authentication`) turns it on and shows the **recovery codes once**. **New recovery codes** and **Turn off** ask "are you sure?" first.
+  - **Passkeys**: the list, **Add a passkey** (options, then the browser's prompt, then `POST {auth}/user/passkeys`; a closed prompt adds nothing), and Remove (auth refuses removing the last way to sign in, `409 last_sign_in_method`, and the page says why). Browsers without the WebAuthn JSON helpers get a note instead of the button.
+  - **Browser sessions**: where the person is signed in (device, IP, last active, "This browser", "Opened by an administrator"), Sign out one, or **Sign out other sessions**.
+  - **API tokens**: create (the secret is shown **once**, with Copy), the list with last use and expiry, Revoke after a confirmation.
+  - Every sensitive action goes through the password step-up below when auth answers 423. While impersonating, the page shows a notice and nothing else (auth refuses these changes then, and an admin must not read the person's sessions or tokens).
 
 ### Account flows (`@strutvane/auth`)
 
@@ -175,7 +203,7 @@ It checks every slot, WCAG AA contrast for every token pair in both themes (at e
 - Writes send `X-XSRF-TOKEN` from the `XSRF-TOKEN` cookie (decision #17). Reads are retried twice on no answer or a 5xx; writes never are.
 - Problems are never shown raw: friendly catalogue messages, a trace reference for 5xx, a clear message for `write_cancelled` (#103). Codes are lowercase `snake_case` (#68, #123); catalogue keys use the lowercase code.
 - A crashing cell or widget is contained to itself (error boundaries).
-- Sign-out shows the sign-in screen only after the server confirmed it; so does leaving an impersonation.
+- Sign-out (in the user menu) shows the sign-in screen only after the server confirmed it; so does leaving an impersonation.
 
 **Accessibility (WCAG 2.2 AA is release-blocking):** real tables with captions and `aria-sort`, labelled landmarks, focus management on page changes and in dialogs, polite announcements, and axe in the test suite on every screen.
 

@@ -17,7 +17,12 @@
  * - a sign-in screen (`auth: false` turns it off for APIs without `@strutvane/auth`);
  * - a workspace picker and switcher when the API is multi-tenant (auto-selects a single one);
  * - the sidebar: every resource the actor may list plus app routes and package pages
- *   (decision #50 shape and order), a mobile drawer, and the top bar (search, theme, sign out);
+ *   (decision #50 shape and order), a mobile drawer, and the top bar (search, the workspace
+ *   switcher, and the user menu: who is signed in with which roles in which workspace, Profile,
+ *   Security, the app's own `userMenuItems`, the theme and Sign out);
+ * - the Profile (`/user/profile`) and Security (`/user/security`) pages: the person's account,
+ *   roles and workspaces; password, two-factor authentication, passkeys, browser sessions and API
+ *   tokens against `@strutvane/auth`'s routes (`account: false` turns them off);
  * - list, create, detail and edit pages for every resource, with breadcrumbs and Back, records
  *   addressed by their route key (`/posts/hello-world`, decision #55), gated by capabilities;
  * - the command palette (Ctrl/Cmd+K), keyboard shortcuts (`?`), toasts with Undo;
@@ -66,6 +71,8 @@ import {
   useRef,
   useState,
 } from 'react'
+import { createAccountClient } from '../core/account-client.ts'
+import { roleLabel, summarizeAccount } from '../core/account-summary.ts'
 import { resolveEndpoints } from '../core/endpoints.ts'
 import { createHttpClient } from '../core/http-client.ts'
 import { type ListViewsConfig, listViewModes, splitListView } from '../core/list-views.ts'
@@ -97,6 +104,9 @@ import type { Design } from '../design/define-design.ts'
 import { plain } from '../design/plain/index.ts'
 import type { NavLinkProps } from '../design/slots.ts'
 import type { PublicOverrides } from '../design/tokens.ts'
+import { AccountContext, type AccountContextValue } from './account/context.ts'
+import { PROFILE_PATH, ProfilePage } from './account/ProfilePage.tsx'
+import { SECURITY_PATH, SecurityPage } from './account/SecurityPage.tsx'
 import { CommandPalette, type PaletteAction } from './CommandPalette.tsx'
 import { defaultRegistry } from './defaults.ts'
 import { useIllustrations, useShellSlots, useSkins } from './design-hooks.ts'
@@ -118,7 +128,9 @@ import { SessionContext, type SessionContextValue } from './session-context.ts'
 import { ShortcutsHelp, useGlobalShortcuts } from './shortcuts.tsx'
 import { ToastProvider } from './toasts.tsx'
 import type { UiOverrides, UiRegistry } from './types.ts'
+import { UserMenu, type UserMenuGroup, type UserMenuItem, userMenuEntries } from './UserMenu.tsx'
 import { VERIFY_EMAIL_PATH, VerifyEmail } from './VerifyEmail.tsx'
+import { WorkspaceSwitcher } from './WorkspaceSwitcher.tsx'
 
 /**
  * The sign-in page's address (Laravel's `/login`). Signed out, every path shows the sign-in
@@ -153,6 +165,21 @@ export interface StrutvaneAppProps {
    * "Leave impersonation". Default `true`; an API without that endpoint (404) shows no banner.
    */
   readonly impersonation?: boolean
+  /**
+   * Whether to offer the signed-in person's own pages: Profile (`/user/profile`) and Security
+   * (`/user/security`), linked from the user menu. Default `true`. The user menu itself is always
+   * there (with auth on); it shows the name and email from `GET {auth}/user` whenever that is read
+   * (this or `impersonation` on). An app route at the same path wins.
+   */
+  readonly account?: boolean
+  /**
+   * The app's own entries in the user menu, after Profile and Security: links to app screens or
+   * actions, each optionally behind a permission (`can`). See {@link UserMenuItem}.
+   *
+   * @example
+   * userMenuItems={[{ id: 'billing', label: 'Billing', to: '/billing', permission: 'billing.view' }]}
+   */
+  readonly userMenuItems?: readonly UserMenuItem[]
   /**
    * Whether `@strutvane/auth` has password reset on (`features.passwordReset`): sign-in links to
    * `/forgot-password`, and `/forgot-password` and `/reset-password/:token` show their screens.
@@ -535,13 +562,37 @@ function SignedIn(props: SignedInProps): ReactElement {
     }
     props.onSignedOut()
   }
-  // An admin viewing the app as someone else must always see it, with a way out.
-  const impersonation = useQuery({
-    queryKey: ['strutvane', 'session', 'impersonation', actor.id],
-    enabled: auth && props.impersonation !== false,
-    queryFn: ({ signal }) => session.impersonation(signal),
+  // Who is signed in (`GET {auth}/user`): the user menu's name and roles, the Profile and Security
+  // pages and, above all, a running impersonation: an admin viewing the app as someone else must
+  // always see it, with a way out. One request serves all of them.
+  const { headers, xsrf, fetch: fetchFn, credentials, apiUrl, authUrl, manifestUrl } = props
+  const endpoints = useMemo(
+    () => resolveEndpoints({ apiUrl, authUrl, manifestUrl }),
+    [apiUrl, authUrl, manifestUrl],
+  )
+  const accountClient = useMemo(
+    () =>
+      createAccountClient({
+        apiUrl: endpoints.api,
+        authUrl: endpoints.auth,
+        credentials,
+        ...(fetchFn ? { fetch: fetchFn } : {}),
+        ...(headers ? { headers } : {}),
+        ...(xsrf !== undefined ? { xsrf } : {}),
+      }),
+    [endpoints, credentials, fetchFn, headers, xsrf],
+  )
+  const accountPages = auth && props.account !== false
+  const accountQuery = useQuery({
+    queryKey: ['strutvane', 'session', 'account', actor.id, actor.tenantId ?? ''],
+    enabled: auth && (props.impersonation !== false || accountPages),
+    queryFn: ({ signal }) => accountClient.state(signal),
   })
-  const impersonated = impersonation.data ?? undefined
+  const accountState = accountQuery.data
+  const impersonated: SessionImpersonation | undefined =
+    props.impersonation !== false && accountState?.impersonator
+      ? { user: accountState.user, impersonator: accountState.impersonator }
+      : undefined
   const [leaving, setLeaving] = useState(false)
   // Leaving SIGNS OUT (auth answers 204 and ends the session). Like sign-out, the sign-in screen
   // appears only once the server confirmed it; otherwise the banner stays and says so.
@@ -566,6 +617,30 @@ function SignedIn(props: SignedInProps): ReactElement {
   const sessionValue: SessionContextValue = useMemo(
     () => ({ client: session, actor, withPasswordConfirmation }),
     [session, actor, withPasswordConfirmation],
+  )
+  const summary = useMemo(
+    () =>
+      summarizeAccount({
+        actor,
+        account: accountState,
+        tenants: tenants.data,
+        locale: props.locale,
+      }),
+    [actor, accountState, tenants.data, props.locale],
+  )
+  const { refetch: refetchAccount } = accountQuery
+  const accountValue: AccountContextValue = useMemo(
+    () => ({
+      client: accountClient,
+      state: accountState,
+      failed: accountQuery.isError,
+      refresh: async () => {
+        await refetchAccount()
+      },
+      tenants: tenants.data,
+      summary,
+    }),
+    [accountClient, accountState, accountQuery.isError, refetchAccount, tenants.data, summary],
   )
   // A refused or failed switch (403, offline, 5xx) is shown in the header, never left as an
   // unhandled promise rejection; the select keeps showing the workspace that is still active.
@@ -594,11 +669,6 @@ function SignedIn(props: SignedInProps): ReactElement {
     void switchTo(only.tenantId)
   }, [only, actor.tenantId, switching, switchTo])
 
-  const { headers, xsrf, fetch: fetchFn, credentials, apiUrl, authUrl, manifestUrl } = props
-  const endpoints = useMemo(
-    () => resolveEndpoints({ apiUrl, authUrl, manifestUrl }),
-    [apiUrl, authUrl, manifestUrl],
-  )
   const api: ResourceApi = useMemo(
     () =>
       createHttpClient({
@@ -687,6 +757,110 @@ function SignedIn(props: SignedInProps): ReactElement {
   )
 
   const themeId = 'sv-theme-select'
+  const { registry, locale } = props
+  const roles = (list: readonly string[]) =>
+    list.map((role) => roleLabel(role, registry.messages, locale)).join(', ')
+  const teamsOn = auth && props.tenancy !== false
+  const workspaceSwitcher =
+    teamsOn && tenants.data && tenants.data.length > 0 ? (
+      <WorkspaceSwitcher
+        tenants={tenants.data}
+        currentId={actor.tenantId}
+        switching={switching}
+        onSwitch={(tenantId) => void switchTo(tenantId)}
+        locale={locale}
+        t={t}
+        roleLabel={(role) => roleLabel(role, registry.messages, locale)}
+      />
+    ) : null
+  let workspaceText: string | undefined
+  if (summary.workspace)
+    workspaceText =
+      summary.workspaceRoles.length > 0
+        ? t('ui.userMenu.workspaceWithRoles', {
+            name: summary.workspace.name,
+            roles: roles(summary.workspaceRoles),
+          })
+        : t('ui.userMenu.workspace', { name: summary.workspace.name })
+  else if (teamsOn && (tenants.data?.length ?? 0) > 0) workspaceText = t('ui.userMenu.noWorkspace')
+  const menuText = {
+    button:
+      summary.name !== undefined
+        ? t('ui.userMenu.button', { name: summary.name })
+        : t('ui.userMenu.buttonNoName'),
+    signedInAs: t('ui.userMenu.signedInAs'),
+    roles:
+      summary.platformRoles.length > 0
+        ? t('ui.userMenu.roles', {
+            count: summary.platformRoles.length,
+            roles: roles(summary.platformRoles),
+          })
+        : t('ui.userMenu.noRole'),
+    workspace: workspaceText,
+    impersonation: impersonated
+      ? t('ui.userMenu.impersonatedBy', {
+          admin: impersonated.impersonator.name || impersonated.impersonator.email,
+        })
+      : undefined,
+  }
+  // The account pages need an engine with `/user` (null: another identity engine, or none).
+  const showAccountPages = accountPages && accountState !== null
+  const menuGroups: UserMenuGroup[] = [
+    {
+      id: 'account',
+      entries: showAccountPages
+        ? [
+            { kind: 'link', id: 'profile', label: t('ui.userMenu.profile'), to: PROFILE_PATH },
+            { kind: 'link', id: 'security', label: t('ui.userMenu.security'), to: SECURITY_PATH },
+          ]
+        : [],
+    },
+    { id: 'app', entries: userMenuEntries(props.userMenuItems ?? [], props.can) },
+    {
+      id: 'theme',
+      label: t('ui.userMenu.theme'),
+      entries: (['system', 'light', 'dark'] as const).map((choice) => ({
+        kind: 'radio' as const,
+        id: `theme-${choice}`,
+        label: t('ui.userMenu.themeChoice', { theme: choice }),
+        checked: theme === choice,
+        onSelect: () => setTheme(choice),
+      })),
+    },
+    {
+      id: 'session',
+      entries: [
+        ...(impersonated
+          ? [
+              {
+                kind: 'action' as const,
+                id: 'leave-impersonation',
+                label: t('ui.impersonation.leave'),
+                disabled: leaving,
+                onSelect: () =>
+                  void leaveImpersonation(impersonated.user.name || impersonated.user.email),
+              },
+            ]
+          : []),
+        {
+          kind: 'action' as const,
+          id: 'sign-out',
+          label: t('ui.app.signOut'),
+          disabled: signingOut,
+          onSelect: () => void signOut(),
+        },
+      ],
+    },
+  ]
+  const accountRoutes: RouteDefinition[] = showAccountPages
+    ? [
+        {
+          path: PROFILE_PATH,
+          element: <ProfilePage securityPath={SECURITY_PATH} />,
+        },
+        { path: SECURITY_PATH, element: <SecurityPage /> },
+      ]
+    : []
   const topBar = (
     <TopBar
       menuButton={
@@ -708,7 +882,13 @@ function SignedIn(props: SignedInProps): ReactElement {
         </Button>
       }
       actions={
-        <>
+        auth ? (
+          <>
+            {workspaceSwitcher}
+            <UserMenu summary={summary} groups={menuGroups} text={menuText} />
+          </>
+        ) : (
+          // Without auth there is no user menu: the theme choice stays in the bar itself.
           <span>
             <label htmlFor={themeId}>{t('ui.theme.label')}</label>{' '}
             <Select
@@ -724,32 +904,7 @@ function SignedIn(props: SignedInProps): ReactElement {
               <option value="dark">{t('ui.theme.dark')}</option>
             </Select>
           </span>
-          {auth && tenants.data && tenants.data.length > 0 ? (
-            <span>
-              <label htmlFor="sv-workspace-select">{t('ui.app.workspace')}</label>{' '}
-              <Select
-                id="sv-workspace-select"
-                value={actor.tenantId ?? ''}
-                disabled={switching}
-                onChange={(e) => {
-                  if (e.target.value) void switchTo(e.target.value)
-                }}
-              >
-                {!actor.tenantId ? <option value="">{t('ui.app.chooseWorkspace')}</option> : null}
-                {tenants.data.map((tenant) => (
-                  <option key={tenant.tenantId} value={tenant.tenantId}>
-                    {tenant.name}
-                  </option>
-                ))}
-              </Select>
-            </span>
-          ) : null}
-          {auth ? (
-            <Button disabled={signingOut} onClick={() => void signOut()}>
-              {t('ui.app.signOut')}
-            </Button>
-          ) : null}
-        </>
+        )
       }
     />
   )
@@ -773,7 +928,13 @@ function SignedIn(props: SignedInProps): ReactElement {
     content = noWorkspace ? (
       <p role="status">{t('ui.app.noWorkspace')}</p>
     ) : (
-      <Pages {...props} manifest={manifest.data} entries={entries} screenClient={screenClient} />
+      <Pages
+        {...props}
+        manifest={manifest.data}
+        entries={entries}
+        screenClient={screenClient}
+        accountRoutes={accountRoutes}
+      />
     )
   }
 
@@ -849,8 +1010,10 @@ function SignedIn(props: SignedInProps): ReactElement {
   if (!auth) return screen
   return (
     <SessionContext.Provider value={sessionValue}>
-      {screen}
-      {stepUp.dialog}
+      <AccountContext.Provider value={accountValue}>
+        {screen}
+        {stepUp.dialog}
+      </AccountContext.Provider>
     </SessionContext.Provider>
   )
 }
@@ -949,12 +1112,14 @@ function Pages(
     readonly manifest: ResourceManifest
     readonly entries: readonly SidebarEntry[]
     readonly screenClient: ScreenClient
+    /** The account pages (Profile, Security): after app routes, before everything else. */
+    readonly accountRoutes: readonly RouteDefinition[]
   },
 ): ReactElement {
   const { pathname, search, navigate } = useRouter()
   const { NotFound, Forbidden } = useIllustrations()
   const { t } = props
-  for (const route of props.routes ?? []) {
+  for (const route of [...(props.routes ?? []), ...props.accountRoutes]) {
     if (matchPath(route.path, pathname)) return <>{route.element}</>
   }
   // On its way to the home page (see AppRoot): never flash "not found" for the sign-in path.

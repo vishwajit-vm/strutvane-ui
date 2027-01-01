@@ -1,0 +1,74 @@
+[
+  {
+    "text": "hello",
+    "level": "L",
+    "mask": 0,
+    "version": 1,
+    "size": 21,
+    "sha256": "e86a3b95c70fb4db0264374d8dc0c43578624d0e4fe158d417c1becc796ded39"
+  },
+  {
+    "text": "hello",
+    "level": "H",
+    "mask": 5,
+    "version": 1,
+    "size": 21,
+    "sha256": "217029b53082548b30fc59d550322383152db3ce63edf62fdff72d41bd4bf514"
+  },
+  {
+    "text": "otpauth://totp/Acme:ada%40acme.test?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Acme&algorithm=SHA1&digits=6&period=30",
+    "level": "M",
+    "mask": 4,
+    "version": 7,
+    "size": 45,
+    "sha256": "43d42b6d2c83aea23ebab9ac02db1b971ddc288f0389da4bf141dc3de0e5222f"
+  },
+  {
+    "text": "otpauth://totp/Acme:ada%40acme.test?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Acme&algorithm=SHA1&digits=6&period=30",
+    "level": "Q",
+    "mask": 2,
+    "version": 9,
+    "size": 53,
+    "sha256": "f61b2a6c381414bc21cec7692868ae965839a3e80eda0b91ff3e50fa0732c89d"
+  },
+  {
+    "text": "Zürich ✓ 北京",
+    "level": "M",
+    "mask": 1,
+    "version": 2,
+    "size": 25,
+    "sha256": "541b04ae7992ee1aa3e300a4c15e8875e8d691b01e489581c71430bd51156eae"
+  },
+  {
+    "repeat": ["x", 300],
+    "level": "M",
+    "mask": 3,
+    "version": 13,
+    "size": 69,
+    "sha256": "bcb459164c769ac879b71aa210300ed537761901a5b659be56c2247f5f79d284"
+  },
+  {
+    "repeat": ["a", 1200],
+    "level": "L",
+    "mask": 6,
+    "version": 25,
+    "size": 117,
+    "sha256": "db78056aff65818b25e33029a12b355ea51edf25dc4a5f2aaac50a193ac3f08f"
+  },
+  {
+    "repeat": ["c", 150],
+    "level": "H",
+    "mask": 7,
+    "version": 12,
+    "size": 65,
+    "sha256": "6f603da5fb8f3477f982e5ff288e531eb3bfcbd47c5bc06fb75263f3ede47c24"
+  },
+  {
+    "text": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "level": "M",
+    "mask": 0,
+    "version": 3,
+    "size": 29,
+    "sha256": "b9f6949c3ef26071abccc3511a5f62512ff3c14d940ba5a114e7fd80c4364b54"
+  }
+]

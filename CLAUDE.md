@@ -69,6 +69,15 @@ node ../tooling/scripts/sync.mjs --repo ui   # re-sync shared configs from tooli
   impersonation SIGNS OUT (204; clear every cache, show sign-in, never expect the admin back); the
   verification link's screen POSTs only on the button (never on load); a 423
   `password_confirmation_required` asks once and retries the action exactly once.
+- **User menu and account pages** (`src/react/UserMenu.tsx`, `WorkspaceSwitcher.tsx`, `account/`,
+  `src/core/account-*.ts`, `qr.ts`; tests `test/user-menu.test.tsx`, `test/account-pages.test.tsx`,
+  `test/core/account-*.test.ts`, `test/core/qr.test.ts`): with auth on, the top bar has the user menu
+  (never a bare Sign out button) and, with teams, the workspace switcher (searchable from 8, at most
+  50 shown, current first). Account feature flags are deny by default (only a literal `true`); a
+  404 hides a section; while impersonating, Security shows a notice and requests nothing. App menu
+  items: in-app paths only, `permission` needs `can()`. The QR code is drawn locally (the secret
+  never leaves the page); `test/fixtures/qr-vectors.json` holds hashes from an independent encoder.
+  The switcher lists only what `GET {auth}/tenants` returns: no cross-tenant path is invented here.
 - **Password reset** (`test/password-reset.test.tsx`): the forgot-password answer is the SAME page
   for every address (never branch on the response body or the address); the reset token goes only
   in the POST body (never a URL, the title, a log), sent with `referrerPolicy: 'strict-origin'`;
