@@ -136,7 +136,7 @@ It checks every slot, WCAG AA contrast for every token pair in both themes (at e
 
 **Detail pages**
 - Every field, with belongsTo values linking to the related record (when the viewer may open it).
-- **Related records**: each resource whose belongsTo points at this one gets a small list under the record (a customer's orders), filtered by the foreign key, permission-aware like every list. Explicit `hasMany` fields in the manifest work the same way.
+- **Related records**: each resource whose belongsTo points at this one gets a small list under the record (a customer's orders), filtered by the foreign key, permission-aware like every list. Explicit `hasMany` fields in the manifest work the same way. The foreign-key filter is the list's **scope**: it is always sent, never a removable chip (Clear all keeps it), it can't be replaced by another filter on the same field, and its column (the same value on every row) is left out.
 - **Many-to-many links** (hub RFC-0011): a product's tags, on its detail and edit pages, when the manifest describes the relation for this viewer. The linked records are read page by page from the pivot table's API (`GET /api/product-tag?filter[product_id][eq]=1`), titled through the related resource's own API (a record the viewer can't see shows as "hidden record"), added with a searchable picker (`POST /api/product-tag`) and removed after a confirmation (`DELETE /api/product-tag/<id>`). Links save at once, apart from Save. Only the controls the manifest allows are shown, and the server's refusals (already linked, no permission, gone) show as clear messages. Not on the create page: a new record has nothing to link yet.
 
 **Admin screens of add-ons** (hub RFC-0016, framework 0.5)
@@ -150,18 +150,20 @@ It checks every slot, WCAG AA contrast for every token pair in both themes (at e
 **Navigation**
 - A sidebar from the manifest: one entry per resource the viewer may list, plus the manifest's admin screens and links, grouped, ordered (`order`, then A to Z, ungrouped first), with badges; a drawer on phones.
 - **Breadcrumbs** and **Back** on every page: Back returns to the list with its page, filters and sort (they live in the URL); on a direct link it goes to the parent page instead of leaving the app.
+- **Tab titles** name the page (`Invoices · Acme`, `New invoice · Acme`, `Invoice · Acme`), so tabs, history and screen readers can tell pages apart. A record's own title is never put there: tab titles stay in the browser history and show in the taskbar and in shared screens.
 - **Command palette** (Ctrl/Cmd+K or `/`): screens, records (searched on the server, only what the viewer may see) and actions (New post, switch theme, shortcuts).
 - **Shortcuts:** `?` help, `g d` home, `n` new, `e` edit, Alt+← back. Single keys never fire while typing or under a dialog.
 
 **Lists**
 - Server-side filtering, search, sort and **numbered pages** (25 by default; 10/25/50/100, never above the resource's `maxPerPage`), "Showing 26–50 of 312 posts".
-- **Filter chips** for the search and every filter, each removable, plus Clear all.
+- **Filter chips** for the search and every filter, each removable, plus Clear all. The filter's value box fits the field: Yes/No for booleans, the allowed values for an enum's `is` / `is not`, a date picker for dates and a date-and-time picker (your time zone, sent as an ISO instant) for timestamps. The form starts on the first field that isn't the id.
+- The **title cell links to the record**: Ctrl/Cmd+click or a middle click opens it in a new tab, and Tab reaches it.
 - A **Columns** menu and **compact rows**, remembered per viewer.
 - **Delete** with a confirmation: type the name for a permanent delete; **Undo** after a soft delete.
 - New, Edit and Delete appear only when the manifest allows them (the API still enforces every rule).
 
 **Forms**
-- Widgets per field type (decimals keep what you typed; datetimes in your time zone; JSON as JSON; a searchable, paginated relation picker).
+- Widgets per field type (decimals keep what you typed, with or without thousands grouping: `1,250.50`, or `1.250,50` in German; datetimes in your time zone; JSON as JSON; a searchable, paginated relation picker).
 - **What is sent matches the API's types**, decided in one place (`buildPayload` / `toApiValue` in `@strutvane/ui/core`): a relation select's `"12"` goes out as `12`, booleans as `true`/`false`, dates as `YYYY-MM-DD`, datetimes as UTC instants, JSON as parsed JSON, decimals as you typed them. On **create**, empty fields are left out so column defaults apply (never `null` for a NOT NULL column); on **edit**, only changed fields are sent, a cleared nullable field as `null`, and clearing a NOT NULL field says "required" before sending.
 - The create form starts from each field's **default** when the manifest carries one (JSON Schema `default` in `field.schema`, e.g. `{ "type": "boolean", "default": true }`).
 - Client validation from the manifest; server 422 issues land on the right field (`path`, then `field`, decision #118); every code is lowercase `snake_case`, as the framework sends them (#123).
