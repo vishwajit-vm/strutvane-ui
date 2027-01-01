@@ -1,5 +1,26 @@
 # @strutvane/ui
 
+## 0.6.1
+
+### Patch Changes
+
+- dd86e43: Accepts @strutvane/framework 0.7: the peer range become `^0.5.0 || ^0.6.0 || ^0.7.0`, so the package installs next to framework 0.7.0 and the 0.7 CLI loads it. The lower bound is unchanged.
+- 2281560: Admin UX fixes from a newcomer's walk through a fresh app:
+  
+  - **Related lists keep their scope.** The list under a record (a customer's orders) showed its parent filter as a removable "Customer is 3" chip: removing it, or Clear all, listed every customer's orders under this customer, and a new filter on the same field replaced it. The parent filter is now the list's fixed scope, its one-value column is hidden, and only the viewer's own filters are chips.
+  - **The title cell links to the record**, so a record opens in a new tab (Ctrl/Cmd+click, middle click), its link can be copied, and Tab reaches it. A plain click still goes through `onView`. Designs can style it through `data-sv-part="record-link"`.
+  - **Tab titles name the page** (`Invoices · Acme`, `New invoice · Acme`, `Invoice · Acme`) instead of the app's name on every page (WCAG 2.4.2). A record's own title is never used: tab titles stay in the browser history and in shared screens.
+  - **Filter values fit the field:** Yes/No for booleans, the enum's values for `is` / `is not`, a date picker for dates, and a date-and-time picker for timestamps (sent as the ISO instant the API requires; a typed `2027-01-01` was refused). The form starts on the first field that isn't the id, and switching fields clears the old value.
+  - **Numbers with thousands grouping:** `1,250.50` was refused, and in German `1.250` was read as 1.25. A well-formed grouping for the locale (`1,250.50`, `1.250,50`, `12,50,000`, `1 250,5`) is now read as the number; anything ambiguous is still refused, never guessed.
+- e044361: Signing in to an account with two-factor authentication on now asks for the code instead of saying "The email or password is wrong" (ui#43). Auth answers the correct password of such an account with 401 `two_factor_required`; the sign-in screen and "sign in again" used to treat every 401 as a wrong password, so people reset working passwords.
+  
+  The form now moves to a second step: the code from the authenticator app, or a recovery code ("Use a recovery code instead"). It sends `POST {auth}/two-factor-challenge` and then reads the actor from `GET {auth}/me`. A wrong code keeps the step and says so, 429 shows the server's wait, and an expired pending sign-in goes back to the password with a reason.
+  
+  Additions, all backwards compatible: `SessionClient.twoFactorChallenge` (optional on the interface, always implemented by `createSessionClient`), the `TwoFactorChallengeInput` type, `ui.app.twoFactor.*` catalog messages and the `two-factor-challenge` design hook. A custom `session` without `twoFactorChallenge` shows "this sign-in screen cannot ask for the code" for 2FA accounts instead of the wrong-password message.
+- eeb600f: The top bar's bare "Sign out" button is replaced by a **user menu**, the new default: the person's initials and name open a menu that says who is signed in (name, email), their roles across the app and in the current workspace, and, while an admin impersonates them, who did it with **Leave impersonation**; then **Profile**, **Security**, the app's own `userMenuItems`, the theme and **Sign out**. The workspace select becomes a **workspace switcher** that stays usable with many workspaces (search from 8, the current one first, at most 50 shown). New **Profile** (`/user/profile`) and **Security** (`/user/security`) pages use `@strutvane/auth`'s existing routes: password change, two-factor setup with a QR code drawn in the page and recovery codes, passkeys, browser sessions and API tokens, each shown only when auth reports the feature on. `account={false}` turns the two pages off. Every new element carries a `data-sv-part` hook, and neutral fallback rules keep existing designs usable until they style them.
+  
+  This is a patch, not a minor, on purpose: nothing existing is removed or changed in type (only additions: new props, components and exports), and a 0.7.0 would fall outside the design packages' `^0.6.0` peer range and break their installs.
+
 ## 0.6.0
 
 ### Minor Changes
