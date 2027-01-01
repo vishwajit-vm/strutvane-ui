@@ -3,13 +3,42 @@
  *
  * Manifest loading and validation, the list-query state and its URL form, the one filter builder,
  * client validation, issue routing, problem handling, the message formatter, the widget/cell
- * registry, the HTTP and session clients (with the CSRF header), the step-up retry, the sidebar
+ * registry, the HTTP, session and account clients (with the CSRF header), the step-up retry, the
+ * user menu's summary and workspace list, the QR encoder for two-factor setup, the sidebar
  * model, the shortcut rule, list preferences, and the board/calendar screens' entry check and
  * write path (RFC-0037). Nothing here imports React, so another renderer can reuse it.
  *
  * @module
  */
 
+export {
+  type AccountClient,
+  type AccountClientOptions,
+  type AccountFeatures,
+  type AccountPerson,
+  type AccountState,
+  type AccountTeam,
+  type BrowserSession,
+  createAccountClient,
+  type PasswordChange,
+  type TwoFactorSetup,
+} from './account-client.ts'
+export {
+  type AccountSummary,
+  initialsOf,
+  roleLabel,
+  summarizeAccount,
+  WORKSPACE_LIST_LIMIT,
+  WORKSPACE_SEARCH_THRESHOLD,
+  type WorkspaceChoices,
+  workspaceChoices,
+} from './account-summary.ts'
+export {
+  type AuthCall,
+  type AuthMethod,
+  type AuthTransportOptions,
+  createAuthCall,
+} from './auth-transport.ts'
 export {
   type ColumnAlign,
   columnAlign,
@@ -127,6 +156,7 @@ export {
   screenSidebarEntries,
   sidebarEntries,
 } from './navigation.ts'
+export { passwordIssueText } from './password-issues.ts'
 export {
   ApiProblemError,
   catalogKey,
@@ -144,6 +174,7 @@ export {
   sanitizeProblem,
   syntheticProblem,
 } from './problems.ts'
+export { encodeQr, type QrCode, type QrErrorCorrection, type QrOptions, qrPath } from './qr.ts'
 export { createRecordBatcher, type RecordBatcher } from './record-batcher.ts'
 export {
   type ComponentMap,

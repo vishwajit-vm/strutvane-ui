@@ -10,6 +10,9 @@
  * @module
  */
 
+export { PROFILE_PATH } from './account/ProfilePage.tsx'
+export { QrCode, type QrCodeProps } from './account/QrCode.tsx'
+export { SECURITY_PATH } from './account/SecurityPage.tsx'
 export { CellValue, type CellValueProps, isCutOff } from './CellValue.tsx'
 export {
   CommandPalette,
@@ -156,6 +159,15 @@ export {
 } from './TableTimeline.tsx'
 export { type ToastApi, type ToastInput, ToastProvider, useToasts } from './toasts.tsx'
 export type { Cell, CellProps, UiOverrides, UiRegistry, Widget, WidgetProps } from './types.ts'
+export {
+  isAppPath,
+  UserMenu,
+  type UserMenuEntry,
+  type UserMenuGroup,
+  type UserMenuItem,
+  type UserMenuProps,
+  userMenuEntries,
+} from './UserMenu.tsx'
 export { type DeleteRecordFlow, useDeleteRecord } from './useDeleteRecord.tsx'
 export { type UseListQueryOptions, type UseListQueryResult, useListQuery } from './useListQuery.ts'
 export { VERIFY_EMAIL_PATH, VerifyEmail, type VerifyEmailProps } from './VerifyEmail.tsx'
@@ -166,6 +178,7 @@ export {
   type WidgetGridProps,
 } from './WidgetGrid.tsx'
 export { TOOLTIP_DELAY_MS, WithTooltip, type WithTooltipProps } from './WithTooltip.tsx'
+export { WorkspaceSwitcher, type WorkspaceSwitcherProps } from './WorkspaceSwitcher.tsx'
 export {
   CheckboxWidget,
   DateTimeWidget,

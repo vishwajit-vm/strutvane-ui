@@ -26,6 +26,7 @@
  */
 import { type FormEvent, type ReactElement, useEffect, useId, useRef, useState } from 'react'
 import { formatMessage, type MessageCatalog } from '../core/messages.ts'
+import { passwordIssueText } from '../core/password-issues.ts'
 import { isApiProblemError, problemBannerText, problemIssues } from '../core/problems.ts'
 import type { SessionClient } from '../core/session-client.ts'
 import { useShellSlots, useSkins } from './design-hooks.ts'
@@ -48,16 +49,6 @@ export interface ResetPasswordProps {
   readonly onDone: () => void
   /** Where "Ask for a new link" goes. Default {@link FORGOT_PASSWORD_PATH}. */
   readonly forgotPasswordPath?: string
-}
-
-/** The message for one password issue: the UI's catalog first, then the server's own text. */
-function issueText(
-  messages: MessageCatalog,
-  locale: string,
-  issue: { readonly code: string; readonly message: string },
-): string {
-  const key = `ui.resetPassword.issue.${issue.code}`
-  return Object.hasOwn(messages, key) ? formatMessage(messages, key, {}, locale) : issue.message
 }
 
 /** The "choose a new password" screen, in the design's `AuthLayout`. */
@@ -99,7 +90,9 @@ export function ResetPassword(props: ResetPasswordProps): ReactElement {
       const elsewhere = issues.filter((i) => i.path[0] !== 'password')
       if (onPassword.length > 0)
         setPasswordError(
-          [...new Set(onPassword.map((i) => issueText(props.messages, locale, i)))].join(' '),
+          [...new Set(onPassword.map((i) => passwordIssueText(props.messages, locale, i)))].join(
+            ' ',
+          ),
         )
       // No issue on the password field (or only on others): still say the password was refused.
       if (onPassword.length === 0 || elsewhere.length > 0)

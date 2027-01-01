@@ -267,15 +267,17 @@ describe('impersonation: leaving signs out', () => {
     expect(server.session).toBeUndefined()
   })
 
-  it('no banner for a normal session; impersonation={false} never asks', async () => {
+  it('no banner for a normal session; impersonation={false} with account={false} never asks', async () => {
     const server = fakeAuth({ userId: ADMIN.id, impersonatorId: null })
     const { unmount } = app(server)
     await screen.findByRole('heading', { name: 'Welcome to Northwind' })
     await waitFor(() => expect(lines(server)).toContain('GET /api/v1/auth/user'))
     expect(screen.queryByRole('button', { name: 'Leave impersonation' })).toBeNull()
     unmount()
+    // `/user` also names the person in the user menu and feeds the account pages: it is not asked
+    // only when both are off.
     const quiet = fakeAuth({ userId: USER.id, impersonatorId: ADMIN.id })
-    app(quiet, { impersonation: false })
+    app(quiet, { impersonation: false, account: false })
     await screen.findByRole('heading', { name: 'Welcome to Northwind' })
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(lines(quiet)).not.toContain('GET /api/v1/auth/user')

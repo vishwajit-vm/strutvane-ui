@@ -17,6 +17,7 @@ import {
 } from './fixtures/screen-server.ts'
 import { copy, inspectorScreen, manifestWithScreens } from './fixtures/screens.ts'
 import { axeViolations } from './helpers.tsx'
+import { switchWorkspace } from './menu-helpers.ts'
 
 beforeEach(() => window.history.replaceState(null, '', '/'))
 afterEach(() => window.history.replaceState(null, '', '/'))
@@ -455,7 +456,7 @@ describe('table-timeline: caching per actor and tenant', () => {
     await table()
     const before = listCalls(server).length
     server.entries = makeEntries(2)
-    await userEvent.setup().selectOptions(await screen.findByLabelText('Workspace'), 't-2')
+    await switchWorkspace(userEvent.setup(), 'Two')
     await waitFor(() => expect(listCalls(server).length).toBeGreaterThan(before))
     await waitFor(() => expect(rowCount()).toBe(2))
   })

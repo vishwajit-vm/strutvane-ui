@@ -15,13 +15,15 @@
  * @module
  */
 import type { Actor } from '@strutvane/framework/contracts'
+import { passkeyFrom, personFrom, tokenFrom } from './auth-shapes.ts'
 import {
-  ApiProblemError,
-  INTERNAL_ERROR_CODE,
-  networkProblem,
-  problemFromResponse,
-} from './problems.ts'
-import { type XsrfOptions, xsrfHeaders } from './xsrf.ts'
+  type AuthTransportOptions,
+  createAuthCall,
+  hasStatus,
+  isObject,
+  unexpected,
+} from './auth-transport.ts'
+import { ApiProblemError } from './problems.ts'
 
 /** The signed-in actor as the API reports it (`GET /auth/me`). */
 export type SessionActor = Pick<Actor, 'id' | 'type' | 'roles'> & { readonly tenantId?: string }
@@ -111,22 +113,11 @@ export interface PasskeySummary {
   readonly backedUp: boolean
 }
 
-/** Options for {@link createSessionClient}. */
-export interface SessionClientOptions {
-  /** API base URL, e.g. `/api` or `https://api.example.com/api`. */
-  readonly apiUrl: string
-  /** Where auth answers, when not at `{apiUrl}/auth` (e.g. `https://id.example.com/auth`). */
-  readonly authUrl?: string
-  readonly fetch?: typeof globalThis.fetch
-  readonly credentials?: RequestCredentials
-  /**
-   * Extra headers for every auth request, static or computed per request (an app-wide header such
-   * as a tenant hint). They can't override `accept`, `content-type` or the CSRF header.
-   */
-  readonly headers?: Readonly<Record<string, string>> | (() => Readonly<Record<string, string>>)
-  /** The CSRF header on sign-in, sign-out and switches (decision #17). `false` turns it off. */
-  readonly xsrf?: XsrfOptions | false
-}
+/**
+ * Options for {@link createSessionClient}: where auth answers and how to reach it (the same options
+ * the account client takes).
+ */
+export type SessionClientOptions = AuthTransportOptions
 
 /** What {@link createSessionClient} returns. */
 export interface SessionClient {
@@ -211,19 +202,10 @@ export interface SessionClient {
   }): Promise<PasskeySummary>
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v)
-
 function actorFrom(body: unknown): SessionActor {
   const actor = isObject(body) ? body['actor'] : undefined
   if (!isObject(actor) || typeof actor['id'] !== 'string' || !Array.isArray(actor['roles'])) {
-    throw new ApiProblemError({
-      type: 'about:blank',
-      title: 'Unexpected response',
-      status: 500,
-      code: INTERNAL_ERROR_CODE,
-      detail: 'The session response has no actor.',
-    })
+    throw unexpected('The session response has no actor.')
   }
   return {
     id: actor['id'],
@@ -233,111 +215,9 @@ function actorFrom(body: unknown): SessionActor {
   }
 }
 
-/** A 2xx whose body has the wrong shape: the UI cannot name the cause (RFC-0003 §4 row 16). */
-function unexpected(detail: string): ApiProblemError {
-  return new ApiProblemError({
-    type: 'about:blank',
-    title: 'Unexpected response',
-    status: 500,
-    code: INTERNAL_ERROR_CODE,
-    detail,
-  })
-}
-
-function personFrom(value: unknown): SessionPerson | undefined {
-  if (!isObject(value)) return undefined
-  const { id, name, email } = value
-  return typeof id === 'string' && typeof name === 'string' && typeof email === 'string'
-    ? { id, name, email }
-    : undefined
-}
-
-const nullableNumber = (v: unknown): v is number | null => v === null || typeof v === 'number'
-
-function tokenFrom(value: unknown): ApiTokenSummary | undefined {
-  if (!isObject(value)) return undefined
-  const { id, name, abilities, createdAt, lastUsedAt, expiresAt } = value
-  if (
-    typeof id !== 'string' ||
-    typeof name !== 'string' ||
-    !Array.isArray(abilities) ||
-    typeof createdAt !== 'number' ||
-    !nullableNumber(lastUsedAt) ||
-    !nullableNumber(expiresAt)
-  )
-    return undefined
-  return {
-    id,
-    name,
-    abilities: abilities.filter((a): a is string => typeof a === 'string'),
-    createdAt,
-    lastUsedAt,
-    expiresAt,
-  }
-}
-
-function passkeyFrom(value: unknown): PasskeySummary | undefined {
-  if (!isObject(value)) return undefined
-  const { id, name, createdAt, lastUsedAt, backedUp } = value
-  if (
-    typeof id !== 'string' ||
-    typeof name !== 'string' ||
-    typeof createdAt !== 'number' ||
-    !nullableNumber(lastUsedAt) ||
-    typeof backedUp !== 'boolean'
-  )
-    return undefined
-  return { id, name, createdAt, lastUsedAt, backedUp }
-}
-
-const hasStatus = (error: unknown, ...statuses: readonly number[]): boolean =>
-  error instanceof ApiProblemError && statuses.includes(error.problem.status)
-
 /** Create a session client for one API. */
 export function createSessionClient(options: SessionClientOptions): SessionClient {
-  const doFetch =
-    options.fetch ?? ((...args: Parameters<typeof fetch>) => globalThis.fetch(...args))
-  const auth = (options.authUrl ?? `${options.apiUrl.replace(/\/+$/, '')}/auth`).replace(/\/+$/, '')
-  const credentials = options.credentials ?? 'same-origin'
-
-  const call = async (
-    method: 'GET' | 'POST' | 'DELETE',
-    path: string,
-    body?: unknown,
-    signal?: AbortSignal,
-    referrerPolicy?: ReferrerPolicy,
-  ): Promise<Response> => {
-    let response: Response
-    try {
-      response = await doFetch(`${auth}${path}`, {
-        method,
-        credentials,
-        headers: {
-          ...(typeof options.headers === 'function' ? options.headers() : options.headers),
-          accept: 'application/json, application/problem+json',
-          ...xsrfHeaders(method, options.xsrf),
-          ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
-        },
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-        ...(signal ? { signal } : {}),
-        ...(referrerPolicy ? { referrerPolicy } : {}),
-      })
-    } catch (cause) {
-      if (signal?.aborted) throw cause
-      throw new ApiProblemError(networkProblem(), { cause })
-    }
-    if (!response.ok) {
-      const problem = await problemFromResponse(response)
-      // Rate limits: keep the server's wait (seconds) so the screen can say how long.
-      const retryAfter = Number(response.headers.get('retry-after'))
-      throw new ApiProblemError(
-        response.status === 429 && Number.isFinite(retryAfter) && retryAfter >= 0
-          ? ({ ...problem, retryAfter } as typeof problem)
-          : problem,
-      )
-    }
-    return response
-  }
+  const call = createAuthCall(options)
 
   const signOut = async (): Promise<void> => {
     try {
