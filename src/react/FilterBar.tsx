@@ -5,6 +5,12 @@
  * `buildFilter` (the same function that parses URLs), so the UI can never send a filter the server
  * would reject. Active filters render as a labelled list of removable chips.
  *
+ * The value box fits the field ({@link filterValueKind}), so nobody has to know the API's value
+ * formats: a Yes/No choice for booleans, the allowed values for an enum (`is` / `is not`), a date
+ * picker for dates, and a date-and-time picker for instants, read in the viewer's time zone and sent
+ * as the ISO instant the API requires (typing `2027-01-01` into a text box was refused). The field
+ * picked first is the first one a person filters by, not the record id.
+ *
  * @module
  */
 import type {
@@ -17,6 +23,7 @@ import { buildFilter, type SimpleFilter } from '../core/filter-builder.ts'
 import type { MessageParams } from '../core/messages.ts'
 import { useStrutvane } from './context.ts'
 import { useSkins } from './design-hooks.ts'
+import { fromLocalInput } from './widgets.tsx'
 
 type Translate = (key: string, params?: MessageParams) => string
 
@@ -56,6 +63,44 @@ export function rawFilterValues(op: FilterOperator, value: string, valueTo: stri
   return [value.trim()]
 }
 
+/** The value box a filter needs: see {@link filterValueKind}. */
+export type FilterValueKind = 'boolean' | 'choice' | 'date' | 'datetime' | 'text'
+
+/** Field types whose filter values are instants (ISO-8601 with an offset). */
+const INSTANT_FIELD_TYPES: ReadonlySet<string> = new Set(['datetime', 'timestamp'])
+
+/**
+ * The value box for a field and operator: `boolean` (Yes/No), `choice` (one of an enum's values, for
+ * the single-value operators), `date`, `datetime` (a local date and time, sent as an ISO instant), or
+ * `text` (everything else, and every list operator such as `is any of`).
+ *
+ * @example
+ * filterValueKind(statusField, 'eq') // 'choice'
+ * filterValueKind(statusField, 'in') // 'text' (comma-separated values)
+ */
+export function filterValueKind(field: FieldDescriptor, op: FilterOperator | ''): FilterValueKind {
+  if (field.type === 'boolean') return 'boolean'
+  if (op === 'in' || op === 'nin') return 'text'
+  if (field.type === 'enum' && field.enumValues !== undefined && (op === 'eq' || op === 'ne'))
+    return 'choice'
+  if (field.type === 'date') return 'date'
+  if (INSTANT_FIELD_TYPES.has(field.type)) return 'datetime'
+  return 'text'
+}
+
+/**
+ * The field the filter form starts on: the first filterable field that is not the record's id
+ * (hardly anyone filters by id, and starting there made the form look technical), else the first.
+ *
+ * @example
+ * defaultFilterField([idField, statusField])?.name // 'status'
+ */
+export function defaultFilterField(
+  filterable: readonly FieldDescriptor[],
+): FieldDescriptor | undefined {
+  return filterable.find((f) => f.type !== 'id') ?? filterable[0]
+}
+
 /** Props of {@link FilterBar}. */
 export interface FilterBarProps {
   readonly resource: ResourceDescriptor
@@ -75,10 +120,10 @@ export function FilterBar({
   showChips = true,
 }: FilterBarProps): ReactElement | null {
   const { t } = useStrutvane()
-  const { Select, Input, Button, Chip } = useSkins()
+  const { Select, Button, Chip } = useSkins()
   const filterable = resource.fields.filter((f) => f.filterOperators.length > 0)
   const ids = useId()
-  const [fieldName, setFieldName] = useState(filterable[0]?.name ?? '')
+  const [fieldName, setFieldName] = useState(defaultFilterField(filterable)?.name ?? '')
   const field = filterable.find((f) => f.name === fieldName)
   const [op, setOp] = useState<FilterOperator | ''>(field?.filterOperators[0] ?? '')
   const [value, setValue] = useState('')
@@ -89,10 +134,14 @@ export function FilterBar({
 
   const needsValue = op !== 'isNull' && op !== 'isNotNull' && op !== ''
   const isList = op === 'in' || op === 'nin'
+  const kind = field ? filterValueKind(field, op) : 'text'
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!field || op === '') return
-    const built = buildFilter(field, op, rawFilterValues(op, value, valueTo))
+    const raw = rawFilterValues(op, value, valueTo)
+    // A date-and-time picker gives the viewer's wall clock; the API wants an ISO instant.
+    const values = kind === 'datetime' ? raw.map((v) => fromLocalInput(v) ?? v) : raw
+    const built = buildFilter(field, op, values)
     if (!built.ok) {
       setError(t('ui.filter.invalid', { attribute: field.label }))
       return
@@ -122,6 +171,9 @@ export function FilterBar({
             const next = filterable.find((f) => f.name === e.target.value)
             setFieldName(e.target.value)
             setOp(next?.filterOperators[0] ?? '')
+            // A value typed for another field rarely fits this one (and a choice may not exist).
+            setValue('')
+            setValueTo('')
             setError(null)
           }}
         >
@@ -137,7 +189,13 @@ export function FilterBar({
           value={op}
           onChange={(e) => {
             const next = field?.filterOperators.find((o) => o === e.target.value)
-            if (next) setOp(next)
+            if (!next) return
+            // Switching between a choice and a text box (is ↔ is any of) starts the value afresh.
+            if (field && filterValueKind(field, next) !== kind) {
+              setValue('')
+              setValueTo('')
+            }
+            setOp(next)
           }}
         >
           {(field?.filterOperators ?? []).map((o) => (
@@ -151,12 +209,14 @@ export function FilterBar({
             <label htmlFor={`${ids}-value`}>
               {op === 'between' ? t('ui.filter.from') : t('ui.filter.value')}
             </label>
-            <Input
+            <FilterValueInput
               id={`${ids}-value`}
+              kind={kind}
+              field={field}
               value={value}
-              aria-invalid={error ? true : undefined}
-              aria-describedby={describedBy || undefined}
-              onChange={(e) => setValue(e.target.value)}
+              invalid={error !== null}
+              describedBy={describedBy || undefined}
+              onChange={setValue}
             />
             {isList && <p id={`${ids}-help`}>{t('ui.filter.valuesHelp')}</p>}
           </>
@@ -164,12 +224,14 @@ export function FilterBar({
         {op === 'between' && (
           <>
             <label htmlFor={`${ids}-to`}>{t('ui.filter.to')}</label>
-            <Input
+            <FilterValueInput
               id={`${ids}-to`}
+              kind={kind}
+              field={field}
               value={valueTo}
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? `${ids}-error` : undefined}
-              onChange={(e) => setValueTo(e.target.value)}
+              invalid={error !== null}
+              describedBy={error ? `${ids}-error` : undefined}
+              onChange={setValueTo}
             />
           </>
         )}
@@ -211,4 +273,47 @@ export function FilterBar({
       )}
     </div>
   )
+}
+
+/** The value box of the filter form, fitted to the field (see {@link filterValueKind}). */
+function FilterValueInput(props: {
+  readonly id: string
+  readonly kind: FilterValueKind
+  readonly field: FieldDescriptor | undefined
+  readonly value: string
+  readonly invalid: boolean
+  readonly describedBy: string | undefined
+  readonly onChange: (value: string) => void
+}): ReactElement {
+  const { t } = useStrutvane()
+  const { Select, Input } = useSkins()
+  const common = {
+    id: props.id,
+    value: props.value,
+    'aria-invalid': props.invalid ? true : undefined,
+    'aria-describedby': props.describedBy,
+  }
+  if (props.kind === 'boolean' || props.kind === 'choice') {
+    // The option values are exactly what `buildFilter` accepts (`true`/`false`, an enum value).
+    const options =
+      props.kind === 'boolean'
+        ? [
+            { value: 'true', label: t('ui.cell.yes') },
+            { value: 'false', label: t('ui.cell.no') },
+          ]
+        : (props.field?.enumValues ?? []).map((v) => ({ value: v, label: v }))
+    return (
+      <Select {...common} onChange={(e) => props.onChange(e.target.value)}>
+        <option value="">{t('ui.form.select')}</option>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </Select>
+    )
+  }
+  const type =
+    props.kind === 'date' ? 'date' : props.kind === 'datetime' ? 'datetime-local' : 'text'
+  return <Input {...common} type={type} onChange={(e) => props.onChange(e.target.value)} />
 }

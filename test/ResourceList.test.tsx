@@ -450,7 +450,8 @@ describe('accessibility', () => {
   test('axe: no violations with an active filter chip and a filter error', async () => {
     const { container, user } = await renderList()
     await user.selectOptions(screen.getByLabelText('Filter field'), 'status')
-    await user.type(screen.getByLabelText('Value'), 'draft')
+    // An enum's "is" filter picks from its values (a select, not a text box).
+    await user.selectOptions(screen.getByLabelText('Value'), 'draft')
     await user.click(screen.getByRole('button', { name: 'Add filter' }))
     await screen.findByRole('list', { name: 'Active filters' })
     await user.selectOptions(screen.getByLabelText('Filter field'), 'amount')

@@ -15,6 +15,12 @@
  * - **Preferences:** a Columns menu (the title column always stays) and a compact-rows toggle,
  *   remembered per viewer and resource; storage failures just mean "not remembered".
  * - **Delete:** the shared flow (confirm, type-to-confirm for permanent deletes, Undo).
+ * - **Record links:** inside the app's router the title cell is a real link to the record, so it
+ *   opens in a new tab (Ctrl/Cmd+click, middle click), can be copied, and is reachable by Tab
+ *   without hunting for the Open button. A plain click still goes through `onView`.
+ * - **Related lists** (`embedded`): the filters in `initialSearch` are the list's scope (the
+ *   parent record), always sent and never shown as removable chips, so the list under a customer
+ *   can't be turned into every customer's orders. A column that scope pins to one value is hidden.
  * - **Capabilities:** New / Edit / Delete appear only when the manifest allows them (the API still
  *   enforces every rule).
  * - **Accessibility:** a real `<table>` with caption, `scope="col"`, sortable headers as buttons with
@@ -50,11 +56,12 @@ import {
   useState,
 } from 'react'
 import { columnHints } from '../core/column-hints.ts'
-import { MAX_SEARCH_LENGTH } from '../core/list-query-url.ts'
-import { MAX_PAGE, pageSizeChoices, pageWindow } from '../core/list-state.ts'
+import type { SimpleFilter } from '../core/filter-builder.ts'
+import { MAX_SEARCH_LENGTH, parseSearchString, toSearchString } from '../core/list-query-url.ts'
+import { MAX_PAGE, pageSizeChoices, pageWindow, toListQuery } from '../core/list-state.ts'
 import { isApiProblemError, problemBannerText } from '../core/problems.ts'
 import { resolveCell } from '../core/registry.ts'
-import { maxPerPage } from '../core/resource-extensions.ts'
+import { maxPerPage, recordKey } from '../core/resource-extensions.ts'
 import type { ApiRecord } from '../core/types.ts'
 import { COLLECTION_RELATION_TYPES } from '../core/validation.ts'
 import { loadViewPrefs, saveViewPrefs, type ViewPrefs } from '../core/view-prefs.ts'
@@ -62,15 +69,18 @@ import { CellValue } from './CellValue.tsx'
 import { CellFallback } from './cells.tsx'
 import { useStrutvane } from './context.ts'
 import { useIllustrations, useSkins } from './design-hooks.ts'
+import { useDocumentTitle } from './document-title.ts'
 import { describeFilter, FilterBar } from './FilterBar.tsx'
 import { type Crumb, PageHeading } from './PageHeading.tsx'
 import { RenderBoundary } from './RenderBoundary.tsx'
 import { recordTitle, useDebouncedValue } from './relations.ts'
+import { Link, useOptionalRouter } from './router.tsx'
 import { useDeleteRecord } from './useDeleteRecord.tsx'
 import { useListQuery } from './useListQuery.ts'
 
 const features = tableFeatures({ rowSortingFeature })
 const EMPTY_ROWS: ApiRecord[] = []
+const NO_FILTERS: readonly SimpleFilter[] = []
 /** Field types not shown as list columns by default (long, structured or secret). */
 const NOT_LISTED: ReadonlySet<string> = new Set([
   'id',
@@ -176,7 +186,48 @@ export function ResourceList({
   const { Empty } = useIllustrations()
   const ids = useId()
   const titleId = `${ids}-title`
-  const list = useListQuery(resource, initialSearch, pageSize === undefined ? {} : { pageSize })
+  // Embedded (a detail page's related list): the parent's filter is the SCOPE of the list, not a
+  // chip. Left as a chip, "Clear all" or removing it showed every parent's rows under this parent,
+  // and a new filter on the same field replaced it. The viewer's own filters live beside it.
+  const scoped = useMemo(() => {
+    if (!embedded) return { scope: NO_FILTERS, search: initialSearch }
+    const { state } = parseSearchString(initialSearch, resource)
+    return { scope: state.filters, search: toSearchString({ ...state, filters: [] }) }
+  }, [embedded, initialSearch, resource])
+  const list = useListQuery(resource, scoped.search, pageSize === undefined ? {} : { pageSize })
+  const scopeFields = useMemo(() => new Set(scoped.scope.map((f) => f.field)), [scoped.scope])
+  const listQuery = useMemo(
+    () =>
+      scoped.scope.length === 0
+        ? list.listQuery
+        : toListQuery(
+            {
+              ...list.state,
+              filters: [
+                ...scoped.scope,
+                ...list.state.filters.filter((f) => !scopeFields.has(f.field)),
+              ],
+            },
+            maxPerPage(resource),
+          ),
+    [scoped.scope, scopeFields, list.listQuery, list.state, resource],
+  )
+  // The viewer can't filter on a scoped field (the scope always wins): keep it out of the bar.
+  const filterResource = useMemo(
+    () =>
+      scopeFields.size === 0
+        ? resource
+        : {
+            ...resource,
+            fields: resource.fields.map((f) =>
+              scopeFields.has(f.name) ? { ...f, filterOperators: [] } : f,
+            ),
+          },
+    [resource, scopeFields],
+  )
+  const router = useOptionalRouter()
+  // The tab names the page ("Invoices · Acme"); an embedded list is part of another page.
+  useDocumentTitle(embedded ? undefined : resource.pluralLabel)
   const { setSort, setSearch } = list
   const resourceText = resource.pluralLabel.toLowerCase()
   const removal = useDeleteRecord(resource, onDeleted)
@@ -214,8 +265,8 @@ export function ResourceList({
   }
 
   const query = useQuery({
-    queryKey: ['strutvane', 'list', resource.path, list.listQuery],
-    queryFn: ({ signal }) => api.list(resource.path, list.listQuery, signal),
+    queryKey: ['strutvane', 'list', resource.path, listQuery],
+    queryFn: ({ signal }) => api.list(resource.path, listQuery, signal),
     placeholderData: keepPreviousData,
     enabled: resource.capabilities.list,
   })
@@ -224,7 +275,15 @@ export function ResourceList({
     if (unauthenticated) onUnauthenticated?.()
   }, [unauthenticated, onUnauthenticated])
 
-  const allFields = useMemo(() => listFields(resource), [resource])
+  // A column the scope pins to one value (`customer eq 12` under that customer) says the same thing
+  // on every row: leave it out of a related list.
+  const allFields = useMemo(() => {
+    const fields = listFields(resource)
+    const pinned = new Set(scoped.scope.filter((f) => f.op === 'eq').map((f) => f.field))
+    if (pinned.size === 0) return fields
+    const kept = fields.filter((f) => !pinned.has(f.name))
+    return kept.length > 0 ? kept : fields
+  }, [resource, scoped.scope])
   const titleField = resource.titleField
   const hiddenKey = prefs.hidden.join('\u0000')
   // Memoised on the hidden names' CONTENT: a new array every render would give the table new
@@ -242,29 +301,62 @@ export function ResourceList({
     () => new Map(fields.map((field) => [field.name, columnHints(field.type)])),
     [fields],
   )
+  // The title cell links to the record when the list can open records inside the app's router.
+  // `onView` is read through a ref: an inline callback is a new function every render, and a
+  // column dependency on it would give the table new cells (and remount them) each time.
+  const viewRef = useRef(onView)
+  viewRef.current = onView
+  const linkTitles = resource.capabilities.view && router !== null && onView !== undefined
   const columns = useMemo<ColumnDef<typeof features, ApiRecord>[]>(
     () =>
       fields.map((field) => {
         const CellComponent = resolveCell(registry, resource, field)
+        const linked = linkTitles && field.name === titleField
         return {
           id: field.name,
           accessorFn: (row: ApiRecord) => row[field.name],
           header: field.label,
           enableSorting: field.sortable,
           // One crashing cell (an override, an unexpected value) must not blank the whole list.
-          cell: (ctx) => (
-            <RenderBoundary fallback={<CellFallback />} resetKey={ctx.row.original[field.name]}>
-              <CellComponent
-                field={field}
-                value={ctx.row.original[field.name]}
-                record={ctx.row.original}
-                resource={resource}
-              />
-            </RenderBoundary>
-          ),
+          cell: (ctx) => {
+            const content = (
+              <RenderBoundary fallback={<CellFallback />} resetKey={ctx.row.original[field.name]}>
+                <CellComponent
+                  field={field}
+                  value={ctx.row.original[field.name]}
+                  record={ctx.row.original}
+                  resource={resource}
+                />
+              </RenderBoundary>
+            )
+            if (!linked) return content
+            const record = ctx.row.original
+            return (
+              <Link
+                to={`/${resource.path}/${encodeURIComponent(recordKey(resource, record))}`}
+                data-sv-part="record-link"
+                onClick={(event) => {
+                  // A plain click opens the record the way the page asked (`onView`); with a
+                  // modifier or another button the browser does what the person asked (new tab).
+                  if (
+                    event.button !== 0 ||
+                    event.metaKey ||
+                    event.ctrlKey ||
+                    event.shiftKey ||
+                    event.altKey
+                  )
+                    return
+                  event.preventDefault()
+                  viewRef.current?.(record)
+                }}
+              >
+                {content}
+              </Link>
+            )
+          },
         }
       }),
-    [fields, registry, resource],
+    [fields, registry, resource, titleField, linkTitles],
   )
 
   const sorting = useMemo(() => toSorting(list.state.sort), [list.state.sort])
@@ -408,7 +500,7 @@ export function ResourceList({
       </div>
 
       <FilterBar
-        resource={resource}
+        resource={filterResource}
         filters={list.state.filters}
         onAdd={list.addFilter}
         onRemove={list.removeFilter}

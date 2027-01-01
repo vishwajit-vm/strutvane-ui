@@ -210,6 +210,7 @@ Besides your slots' own classes, style these hooks the behaviour renders:
 | `th[data-sv-type]`, `td[data-sv-type]` | list columns carry their field type (`integer`, `decimal`, `money`, `date`, `enum`, …; the title column too) |
 | `[data-sv-align="end"]` | numeric list columns (`integer`, `bigInteger`, `float`, `decimal`, `money`, `percent`: the behaviour's one numeric set) on the `th` and every `td`: right-align them and use `font-variant-numeric: tabular-nums`, so digits line up |
 | `cell-value` | a `<span>` around every list cell's content. Cells don't wrap (`white-space: nowrap`), so a very long value makes a very wide column; to truncate, give it `display: block; overflow: hidden; text-overflow: ellipsis; max-width: …` (a `max-width` on a `td` is ignored in table layout). The full value stays in the DOM (screen readers read all of it, the record page shows all of it), and when a pointer rests on a cut-off value the behaviour sets its `title` to the full text |
+| `record-link` | an `<a>` around the title cell's content in a list, linking to the record (so it opens in a new tab, copies and takes Tab focus); style it like the rest of the row, or as a link, but keep a visible focus ring |
 | `details > div[data-sv-type]` | each record field carries its field type too |
 | `drawer-close` | the drawer's close button (`closeNav` of the `Shell` slot): `icon="x"` and the word "Close" (its name is "Close menu"); keep it at least 44 × 44 px |
 | `tooltip-anchor` | wraps a control that has a `Tooltip`; positioned box for the bubble |
