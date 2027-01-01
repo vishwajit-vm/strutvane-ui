@@ -4,7 +4,8 @@
  * at `authUrl` when auth answers elsewhere. Also the account calls the UI drives itself: leaving an
  * impersonation, confirming an email address from its link, asking for a password-reset link and
  * setting a new password with it, confirming the password (step-up), creating a personal access
- * token and registering a passkey.
+ * token and registering a passkey. A sign-in that needs a second factor (the account has two-factor
+ * authentication on) is finished with {@link SessionClient.twoFactorChallenge}.
  *
  * Framework-free, like the rest of `core`. Every failure is an {@link ApiProblemError} carrying the
  * server's RFC 9457 problem (401 wrong password, 429 with `Retry-After`, 403 cross-site…), so the
@@ -65,6 +66,13 @@ export interface EmailVerificationLink {
 export type EmailVerificationResult =
   { readonly status: 'verified' } | { readonly status: 'set-password'; readonly token: string }
 
+/**
+ * Input of {@link SessionClient.twoFactorChallenge}: exactly one of a code from the authenticator
+ * app (TOTP) or one of the account's single-use recovery codes, as `@strutvane/auth`'s
+ * `POST {auth}/two-factor-challenge` takes them.
+ */
+export type TwoFactorChallengeInput = { readonly code: string } | { readonly recoveryCode: string }
+
 /** Input of {@link SessionClient.resetPassword}: the mailed link's token and the new password. */
 export interface PasswordResetInput {
   readonly token: string
@@ -124,7 +132,25 @@ export interface SessionClientOptions {
 export interface SessionClient {
   /** The current actor, or `null` when nobody is signed in (401). */
   me(signal?: AbortSignal): Promise<SessionActor | null>
+  /**
+   * Sign in with email and password (`POST {auth}/sign-in`). A wrong email or password fails with
+   * 401 `invalid_credentials`. When the account has two-factor authentication on, the right
+   * password fails with 401 `two_factor_required` instead: auth has then parked the browser in a
+   * pending sign-in (a cookie), which {@link SessionClient.twoFactorChallenge} completes.
+   */
   signIn(email: string, password: string): Promise<SessionActor>
+  /**
+   * Finish a sign-in that answered `two_factor_required`: send the authenticator code or a recovery
+   * code (`POST {auth}/two-factor-challenge`), then read the signed-in actor (`GET {auth}/me`).
+   * Fails with 422 `invalid_code` for a wrong or expired code (or `validation_failed` for an empty
+   * one), 429 with `retryAfter` when the account's attempts are used up, 401 `unauthenticated`
+   * when no sign-in is pending any more (it expired, or the browser lost its cookie), and 404 when
+   * the app has two-factor authentication switched off.
+   *
+   * Optional on the interface so a custom client written before it existed still type-checks;
+   * {@link createSessionClient} always implements it.
+   */
+  twoFactorChallenge?(input: TwoFactorChallengeInput): Promise<SessionActor>
   signOut(): Promise<void>
   tenants(signal?: AbortSignal): Promise<readonly SessionTenant[]>
   switchTenant(tenantId: string): Promise<SessionActor>
@@ -333,6 +359,16 @@ export function createSessionClient(options: SessionClientOptions): SessionClien
     },
     async signIn(email, password) {
       return actorFrom(await (await call('POST', '/sign-in', { email, password })).json())
+    },
+    async twoFactorChallenge(input) {
+      // Only the one field auth expects: it refuses a body with both (or neither) as invalid.
+      const body = 'code' in input ? { code: input.code } : { recoveryCode: input.recoveryCode }
+      const answer: unknown = await (await call('POST', '/two-factor-challenge', body)).json()
+      // The engine route answers `{ status: 'signed-in' }` and sets the session cookie; it has no
+      // actor in it, so ask who is signed in the same way the app does on start.
+      if (!isObject(answer) || answer['status'] !== 'signed-in')
+        throw unexpected('The two-factor response did not sign in.')
+      return actorFrom(await (await call('GET', '/me')).json())
     },
     signOut,
     async tenants(signal) {

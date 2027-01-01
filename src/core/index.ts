@@ -299,6 +299,7 @@ export {
   type SessionImpersonation,
   type SessionPerson,
   type SessionTenant,
+  type TwoFactorChallengeInput,
 } from './session-client.ts'
 export {
   createSequenceMatcher,
