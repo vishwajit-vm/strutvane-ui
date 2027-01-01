@@ -232,6 +232,12 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Public API changes need a changeset, doc
 
 Please report vulnerabilities privately. See [SECURITY.md](SECURITY.md).
 
+## Author
+
+Strutvane is created and maintained by **Vishwajit Mall** — [@vishwajitvm](https://github.com/vishwajitvm) · vishwajitmall50@gmail.com
+
+Trademarks: see [TRADEMARKS.md](TRADEMARKS.md).
+
 ## License
 
-[MIT](LICENSE) © 2026 The Strutvane Authors
+[MIT](LICENSE) © 2026 Vishwajit Mall
