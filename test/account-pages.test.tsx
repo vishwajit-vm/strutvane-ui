@@ -328,11 +328,67 @@ describe('the user menu in the app', () => {
     const server = fakeAuth()
     app(server, { account: false })
     const user = userEvent.setup()
-    // The shell moves under the manifest's provider once it loads: wait for the page first.
     await screen.findByRole('heading', { name: 'Welcome to Northwind' })
     await user.click(await userMenuButton())
     expect(screen.queryByRole('menuitem', { name: 'Profile' })).toBeNull()
     expect(screen.getByRole('menuitem', { name: 'Sign out' })).toBeInTheDocument()
+  })
+})
+
+describe('the shell mounts once (ui#53)', () => {
+  /** The fake server, with the manifest held back until `release()`. */
+  function slowManifest(): { server: Server; release: () => void } {
+    const server = fakeAuth()
+    let release = (): void => undefined
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const answer = server.fetch
+    server.fetch = async (input, init) => {
+      if (new URL(String(input), 'http://app.test').pathname === '/.well-known/strutvane.json')
+        await held
+      return answer(input, init)
+    }
+    return { server, release }
+  }
+
+  it('a user menu opened before the manifest arrives stays open, and navigation updates', async () => {
+    const { server, release } = slowManifest()
+    app(server)
+    const user = userEvent.setup()
+    const trigger = await userMenuButton()
+    // The manifest is still loading: the page says so and the sidebar has no resources yet.
+    expect(screen.getByText('Loading…')).toBeInTheDocument()
+    const nav = screen.getByRole('navigation', { name: 'Main navigation' })
+    expect(within(nav).queryByRole('link', { name: 'Customers' })).toBeNull()
+    await user.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+
+    release()
+    // Navigation and the page follow the manifest...
+    expect(await within(nav).findByRole('link', { name: 'Customers' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Welcome to Northwind' })).toBeInTheDocument()
+    // ...while the shell was never replaced: the same elements, the menu still open.
+    expect(screen.getByRole('navigation', { name: 'Main navigation' })).toBe(nav)
+    expect(await userMenuButton()).toBe(trigger)
+    expect(trigger.isConnected).toBe(true)
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('menu', { name: 'Ada Lovelace: account menu' })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Profile' })).toBeInTheDocument()
+  })
+
+  it('the workspace switcher opened before the manifest arrives stays open too', async () => {
+    const { server, release } = slowManifest()
+    app(server)
+    const user = userEvent.setup()
+    const switcher = await screen.findByRole('button', { name: /^Workspace: North Branch/ })
+    await user.click(switcher)
+    expect(switcher).toHaveAttribute('aria-expanded', 'true')
+    release()
+    expect(await screen.findByRole('heading', { name: 'Welcome to Northwind' })).toBeInTheDocument()
+    expect(switcher.isConnected).toBe(true)
+    expect(switcher).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('option', { name: /^Head Office\b/ })).toBeInTheDocument()
   })
 })
 

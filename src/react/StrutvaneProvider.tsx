@@ -39,20 +39,54 @@ export interface StrutvaneProviderProps {
 
 /** Provides the API, manifest, registry and locale to every Strutvane component. */
 export function StrutvaneProvider({
+  queryClient,
+  children,
+  ...rest
+}: StrutvaneProviderProps): ReactElement {
+  const tree = <ManifestScope {...rest}>{children}</ManifestScope>
+  return queryClient ? <QueryClientProvider client={queryClient}>{tree}</QueryClientProvider> : tree
+}
+
+/**
+ * Props of {@link ManifestScope}: the provider's, with the manifest optional (still loading).
+ *
+ * @internal
+ */
+export interface ManifestScopeProps
+  extends Omit<StrutvaneProviderProps, 'manifest' | 'queryClient'> {
+  /** The validated manifest, or `undefined` while it loads. */
+  readonly manifest: ResourceManifest | undefined
+}
+
+/**
+ * The context provider, present **whether or not the manifest has loaded**: the value is `null`
+ * until it arrives (the hooks then throw, exactly as outside a provider).
+ *
+ * Why not render `<StrutvaneProvider>` only once the manifest is there: swapping `children` for
+ * `<StrutvaneProvider>{children}</StrutvaneProvider>` changes the element type at that place in
+ * the tree, so React unmounts and remounts everything below it. The app shell uses this instead,
+ * so a user menu or switcher opened while the manifest loads stays open (ui#53).
+ *
+ * @internal Used by `<StrutvaneApp>`; not exported from the package.
+ * @example
+ * <ManifestScope api={api} manifest={manifest.data}>{shell}</ManifestScope>
+ */
+export function ManifestScope({
   api,
   manifest,
   overrides,
   base = defaultRegistry,
   locale = 'en',
-  queryClient,
   onUnauthenticated,
   children,
-}: StrutvaneProviderProps): ReactElement {
+}: ManifestScopeProps): ReactElement {
   const registry = useMemo(() => mergeRegistry(base, overrides), [base, overrides])
   const value = useMemo(
-    () => createContextValue(api, manifest, registry, locale, onUnauthenticated),
+    () =>
+      manifest === undefined
+        ? null
+        : createContextValue(api, manifest, registry, locale, onUnauthenticated),
     [api, manifest, registry, locale, onUnauthenticated],
   )
-  const tree = <StrutvaneContext.Provider value={value}>{children}</StrutvaneContext.Provider>
-  return queryClient ? <QueryClientProvider client={queryClient}>{tree}</QueryClientProvider> : tree
+  return <StrutvaneContext.Provider value={value}>{children}</StrutvaneContext.Provider>
 }
