@@ -123,6 +123,21 @@ export const defaultMessages: MessageCatalog = Object.freeze({
   'ui.app.signingIn': 'Signing in…',
   'ui.app.invalidCredentials': 'The email or password is wrong.',
   'ui.app.tooManyAttempts': 'Too many attempts. Try again in {seconds} seconds.',
+  // Sign-in, second step: the account has two-factor authentication on (auth `two_factor_required`).
+  'ui.app.twoFactor.codeIntro': 'Enter the code from your authenticator app to finish signing in.',
+  'ui.app.twoFactor.recoveryIntro':
+    'Enter one of your recovery codes to finish signing in. Each code works only once.',
+  'ui.app.twoFactor.code': 'Authentication code',
+  'ui.app.twoFactor.recoveryCode': 'Recovery code',
+  'ui.app.twoFactor.submit': 'Verify',
+  'ui.app.twoFactor.verifying': 'Verifying…',
+  'ui.app.twoFactor.useRecovery': 'Use a recovery code instead',
+  'ui.app.twoFactor.useCode': 'Use your authenticator app instead',
+  'ui.app.twoFactor.back': 'Back to sign in',
+  'ui.app.twoFactor.invalidCode': 'That code is wrong or has expired. Please try again.',
+  'ui.app.twoFactor.expired': 'The sign-in took too long. Please enter your password again.',
+  'ui.app.twoFactor.unsupported':
+    'This account uses two-factor authentication, which this sign-in screen cannot ask for. Contact your administrator.',
   'ui.app.signOut': 'Sign out',
   'ui.app.signOutFailed': 'Could not sign out. You are still signed in; please try again.',
   'ui.app.workspace': 'Workspace',

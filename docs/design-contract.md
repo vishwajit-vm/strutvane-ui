@@ -189,7 +189,7 @@ Besides your slots' own classes, style these hooks the behaviour renders:
 | `breadcrumbs`, `back` | page heading parts |
 | `list`, `toolbar`, `filters`, `chips`, `chip-list`, `pagination`, `empty` | list page parts (`pagination [aria-current="page"]` is the current page) |
 | `detail`, `details`, `related` | record page (`details` is a `<dl>`) |
-| `form`, `form-actions`, `form-error`, `sign-in`, `verify-email`, `confirm-password`, `forgot-password`, `reset-password` | forms (the last four: the email-verification screen, the password prompt, and the two password-reset screens, which render in `AuthLayout` with the existing `Field`/`Input`/`Button`/`Alert` skins; no new slot) |
+| `form`, `form-actions`, `form-error`, `sign-in`, `two-factor-challenge`, `verify-email`, `confirm-password`, `forgot-password`, `reset-password` | forms (`two-factor-challenge` is the sign-in form's second step, the authenticator or recovery code, in the same place as `sign-in`; the last four: the email-verification screen, the password prompt, and the two password-reset screens, which render in `AuthLayout` with the existing `Field`/`Input`/`Button`/`Alert` skins; no new slot) |
 | `forgot-password-link` | the "Forgot your password?" paragraph under the sign-in form |
 | `impersonation` | the "using the app as …" banner (an `Alert` with tone `warning` holding a `Button`) |
 | `palette-list`, `palette-group`, `palette-hint`, `shortcuts` | the command palette (`[role="option"][aria-selected="true"]` is the highlight) and the shortcuts list |
