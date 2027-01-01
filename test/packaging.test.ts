@@ -22,17 +22,17 @@ const pkg = JSON.parse(
 ) as Manifest
 
 describe('packaging: the framework line', () => {
-  it('peer-depends on framework 0.5, 0.6 or 0.7 (the core train) and never bundles its own copy', () => {
+  it('peer-depends on framework 0.5, 0.6, 0.7 or 0.8 (the core train) and never bundles its own copy', () => {
     expect(pkg.dependencies?.[FRAMEWORK]).toBeUndefined()
-    expect(pkg.peerDependencies?.[FRAMEWORK]).toBe('^0.5.0 || ^0.6.0 || ^0.7.0')
+    expect(pkg.peerDependencies?.[FRAMEWORK]).toBe('^0.5.0 || ^0.6.0 || ^0.7.0 || ^0.8.0')
   })
 
   it('tests against the exact published framework version the peer range starts at', () => {
-    // The dev copy is the newest published train the range accepts (framework 0.6.0, npm latest),
-    // so CI proves the new half of the range; earlier 0.5.x releases already proved the 0.5 half.
-    // A train the range accepts ahead of its release (0.7, tested locally against its tarball) is
-    // skipped until it is on npm; then the dev copy moves to it and it leaves this list.
-    const unpublished = new Set(['^0.7.0'])
+    // The dev copy is the newest published train the range accepts (framework 0.8.0, npm latest),
+    // so CI proves the newest part of the range; earlier releases already proved the older parts.
+    // A train the range accepts ahead of its release (tested locally against its tarball) is
+    // listed here until it is on npm; then the dev copy moves to it and it leaves this list.
+    const unpublished = new Set<string>()
     const parts = (pkg.peerDependencies?.[FRAMEWORK]?.split(' || ') ?? []).filter(
       (part) => !unpublished.has(part),
     )
