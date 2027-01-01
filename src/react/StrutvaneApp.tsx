@@ -123,7 +123,7 @@ import { ResourceList } from './ResourceList.tsx'
 import { Link, matchPath, type RouteDefinition, Router, useRouter } from './router.tsx'
 import { ScreenPage } from './ScreenPage.tsx'
 import { SignIn, SignInDialog } from './SignIn.tsx'
-import { StrutvaneProvider } from './StrutvaneProvider.tsx'
+import { ManifestScope } from './StrutvaneProvider.tsx'
 import { SessionContext, type SessionContextValue } from './session-context.ts'
 import { ShortcutsHelp, useGlobalShortcuts } from './shortcuts.tsx'
 import { ToastProvider } from './toasts.tsx'
@@ -991,8 +991,13 @@ function SignedIn(props: SignedInProps): ReactElement {
     />
   )
 
-  const screen = manifest.data ? (
-    <StrutvaneProvider
+  // One tree whether or not the manifest has loaded: the shell mounts once, and the manifest
+  // arriving (or reloading after a workspace switch) only updates navigation and the page. A
+  // conditional wrapper here would remount the shell and close a menu opened meanwhile (ui#53).
+  // The palette and shortcuts help need the manifest, so they wait for it (`palette` is null
+  // until then).
+  const screen = (
+    <ManifestScope
       api={api}
       manifest={manifest.data}
       locale={props.locale}
@@ -1001,10 +1006,8 @@ function SignedIn(props: SignedInProps): ReactElement {
     >
       {shell}
       {palette}
-      {helpOpen ? <ShortcutsHelp onClose={() => setHelpOpen(false)} /> : null}
-    </StrutvaneProvider>
-  ) : (
-    shell
+      {helpOpen && manifest.data ? <ShortcutsHelp onClose={() => setHelpOpen(false)} /> : null}
+    </ManifestScope>
   )
   // Without auth there is no session to offer app screens.
   if (!auth) return screen
