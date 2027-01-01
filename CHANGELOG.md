@@ -1,5 +1,11 @@
 # @strutvane/ui
 
+## 0.6.2
+
+### Patch Changes
+
+- 635087d: The app shell mounts once: the manifest finishing loading (or reloading after a workspace switch) now only updates the navigation and the page, so a user menu, workspace switcher or search opened in the first moments stays open (#53).
+
 ## 0.6.1
 
 ### Patch Changes
