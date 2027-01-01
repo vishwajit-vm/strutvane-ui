@@ -35,6 +35,7 @@ import { COLLECTION_RELATION_TYPES } from '../core/validation.ts'
 import { CellFallback } from './cells.tsx'
 import { useStrutvane } from './context.ts'
 import { useIllustrations, useSkins } from './design-hooks.ts'
+import { useDocumentTitle } from './document-title.ts'
 import { RecordLinks } from './ManyToManyLinks.tsx'
 import { type Crumb, PageHeading } from './PageHeading.tsx'
 import { RenderBoundary } from './RenderBoundary.tsx'
@@ -140,6 +141,9 @@ export function ResourceDetail(props: ResourceDetailProps): ReactElement {
   const { NotFound, Forbidden, Error: ErrorPicture } = useIllustrations()
   const headingId = useId()
   const removal = useDeleteRecord(resource, props.onDeleted)
+  // The tab names the kind of record ("Order"), never its title: tab titles stay in the browser
+  // history and show in shared screens (see document-title.ts).
+  useDocumentTitle(resource.label)
   const record = useQuery({
     queryKey: ['strutvane', 'record', resource.path, recordId],
     enabled: resource.capabilities.view,

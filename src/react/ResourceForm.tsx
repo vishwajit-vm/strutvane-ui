@@ -79,6 +79,7 @@ import {
 import { useStrutvane } from './context.ts'
 import { ModalDialog } from './Dialog.tsx'
 import { useSkins } from './design-hooks.ts'
+import { useDocumentTitle } from './document-title.ts'
 import { errorMessages, FieldShell } from './FieldShell.tsx'
 import { RecordLinks } from './ManyToManyLinks.tsx'
 import { type Crumb, PageHeading } from './PageHeading.tsx'
@@ -216,6 +217,14 @@ export function ResourceForm(props: ResourceFormProps): ReactElement | null {
   useEffect(() => {
     if (unauthenticated) onUnauthenticated?.()
   }, [unauthenticated, onUnauthenticated])
+  // The tab says "New order" / "Edit order", never the record's own title (see document-title.ts).
+  useDocumentTitle(
+    allowed
+      ? t(recordId === undefined ? 'ui.form.create' : 'ui.form.edit', {
+          resource: resource.label.toLowerCase(),
+        })
+      : undefined,
+  )
   if (!allowed) return null
   if (recordId !== undefined) {
     if (record.isLoading)

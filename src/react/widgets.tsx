@@ -81,16 +81,60 @@ function decimalSeparator(locale: string): string {
   }
 }
 
+/** The locale's grouping separator (`,` in `en`, `.` in `de`, a narrow no-break space in `fr`). */
+function groupSeparator(locale: string): string | undefined {
+  try {
+    return new Intl.NumberFormat(locale).formatToParts(12345.6).find((p) => p.type === 'group')
+      ?.value
+  } catch {
+    return undefined
+  }
+}
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** Spaces people type for a locale that groups with a (no-break) space: ` `, NBSP, narrow NBSP. */
+const SPACE_GROUPS = ['\u0020', '\u00a0', '\u202f']
+
+/**
+ * `text` without the thousands grouping a person typed or pasted (`1,250.50` in `en`, `1.250,50` in
+ * `de`, `12,50,000` in `en-IN`). Only a well-formed grouping is removed: the first group has 1–3
+ * digits, later ones 2–3 and the last exactly 3. Anything else is returned unchanged, so `1,25` in
+ * `en` stays text and validation says "must be a number" instead of guessing.
+ *
+ * Without this, `1,250.50` was refused in `en`, and in `de` the grouped `1.250` was read as 1.25
+ * (the decimal-separator swap left the `.` in place), silently storing a thousandth of the amount.
+ *
+ * @example
+ * withoutGrouping('1,250.50', 'en') // '1250.50'
+ * withoutGrouping('1.250,5', 'de') // '1250,5'
+ * withoutGrouping('1,25', 'en') // '1,25' (not a grouping)
+ */
+export function withoutGrouping(text: string, locale = 'en'): string {
+  const group = groupSeparator(locale)
+  if (group === undefined) return text
+  const decimal = decimalSeparator(locale)
+  const groups = SPACE_GROUPS.includes(group) ? SPACE_GROUPS : [group]
+  const g = `(?:${groups.map(escapeRegExp).join('|')})`
+  const grouped = new RegExp(
+    `^([-+]?)(\\d{1,3}(?:${g}\\d{2,3})*${g}\\d{3})(${escapeRegExp(decimal)}\\d*)?$`,
+  )
+  const match = grouped.exec(text)
+  if (!match) return text
+  const [, sign = '', whole = '', fraction = ''] = match
+  return `${sign}${whole.replace(new RegExp(g, 'g'), '')}${fraction}`
+}
+
 /** A number as a person types it, with `.` as separator. A trailing `.` (`1250.`) still counts. */
 const TYPED_NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i
 
 /**
  * Parse what a person typed into the form value: a finite number, `null` for empty input, or the
  * raw text when it is not (yet) a number, so validation can say "must be a number" instead of
- * silently dropping input. The locale's decimal separator is accepted.
+ * silently dropping input. The locale's decimal separator and a well-formed thousands grouping
+ * ({@link withoutGrouping}) are accepted.
  */
 export function parseTypedNumber(raw: string, locale = 'en'): number | string | null {
-  const trimmed = raw.trim()
+  const trimmed = withoutGrouping(raw.trim(), locale)
   if (trimmed === '') return null
   const sep = decimalSeparator(locale)
   const normalized = sep === '.' ? trimmed : trimmed.replace(sep, '.')
@@ -106,7 +150,8 @@ export function parseTypedNumber(raw: string, locale = 'en'): number | string | 
  */
 export function numericText(raw: string, locale = 'en'): string {
   const sep = decimalSeparator(locale)
-  let text = (sep === '.' ? raw.trim() : raw.trim().replace(sep, '.')).replace(/^\+/, '')
+  const typed = withoutGrouping(raw.trim(), locale)
+  let text = (sep === '.' ? typed : typed.replace(sep, '.')).replace(/^\+/, '')
   if (/e/i.test(text)) return String(Number(text))
   if (text.startsWith('.')) text = `0${text}`
   if (text.startsWith('-.')) text = `-0${text.slice(1)}`
