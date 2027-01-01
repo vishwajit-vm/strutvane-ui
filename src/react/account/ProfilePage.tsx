@@ -17,6 +17,7 @@ import { type ReactElement, useId, useState } from 'react'
 import { roleLabel } from '../../core/account-summary.ts'
 import { useStrutvane } from '../context.ts'
 import { useSkins } from '../design-hooks.ts'
+import { useDocumentTitle } from '../document-title.ts'
 import { PageHeading } from '../PageHeading.tsx'
 import { Link } from '../router.tsx'
 import { useAccount } from './context.ts'
@@ -36,6 +37,8 @@ export function ProfilePage(props: ProfilePageProps): ReactElement {
   const { Card, Badge, Button } = useSkins()
   const { t, locale, registry } = useStrutvane()
   const account = useAccount()
+  // The tab says "Profile · App", never the person's name (see document-title.ts).
+  useDocumentTitle(t('ui.profile.title'))
   // Whether auth mails verification links: offered once the report says so, or when auth has no
   // report (null, older auth; a 404 then says it is not available). Not while loading or after a
   // failed report (deny by default).

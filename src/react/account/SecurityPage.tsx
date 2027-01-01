@@ -21,6 +21,7 @@ import { type ReactElement, useCallback, useId, useState } from 'react'
 import type { AccountFeatures } from '../../core/account-client.ts'
 import { useStrutvane } from '../context.ts'
 import { useSkins } from '../design-hooks.ts'
+import { useDocumentTitle } from '../document-title.ts'
 import { PageHeading } from '../PageHeading.tsx'
 import { useAccount } from './context.ts'
 import { PasskeySettings } from './PasskeySettings.tsx'
@@ -40,6 +41,8 @@ export function SecurityPage(): ReactElement {
   const { Alert } = useSkins()
   const { t } = useStrutvane()
   const account = useAccount()
+  // The tab says "Security · App", never the person's name (see document-title.ts).
+  useDocumentTitle(t('ui.security.title'))
   const id = useId()
   const titleId = `${id}-title`
   const features = useAccountFeatures()

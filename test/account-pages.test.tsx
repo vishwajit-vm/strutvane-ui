@@ -391,6 +391,7 @@ describe('Security', () => {
     ])
       expect(await screen.findByRole('heading', { name })).toBeInTheDocument()
     await screen.findByText('Safari on iPhone')
+    expect(document.title).toBe('Security · Northwind')
     expect(await axeViolations(document.body)).toEqual([])
   })
 
