@@ -2,7 +2,7 @@
 import type { ListQuery, ListResult } from '@strutvane/framework/contracts'
 import { describe, expect, test, vi } from 'vitest'
 import { ApiProblemError } from '../../src/core/problems.ts'
-import { createRecordBatcher } from '../../src/core/record-batcher.ts'
+import { createRecordBatcher, MAX_CONCURRENT_GETS } from '../../src/core/record-batcher.ts'
 import type { ApiRecord, ResourceApi } from '../../src/core/types.ts'
 import { customerResource } from '../fixtures/manifest.ts'
 
@@ -75,5 +75,66 @@ describe('createRecordBatcher', () => {
     const b = createRecordBatcher(a, withIn)
     const results = await Promise.allSettled([b.load('1'), b.load('2')])
     expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected'])
+  })
+})
+
+// Issue #60: the same id is fetched once, single GETs are throttled, and a failure stays with its id.
+describe('createRecordBatcher: in-flight sharing and bounded GETs (issue #60)', () => {
+  test('a load for an id already in flight shares that request, even from a later tick', async () => {
+    let release: (() => void) | undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const a = api({
+      get: vi.fn(async (_p: string, id: string) => {
+        await gate
+        return { id, name: `N-${id}` }
+      }),
+    })
+    const b = createRecordBatcher(a, customerResource)
+    const first = b.load('7')
+    await new Promise((resolve) => setTimeout(resolve, 5)) // the first flush has started
+    const second = b.load('7')
+    release?.()
+    expect(await Promise.all([first, second])).toEqual([
+      { id: '7', name: 'N-7' },
+      { id: '7', name: 'N-7' },
+    ])
+    expect(a.get).toHaveBeenCalledTimes(1)
+    // Once settled it is forgotten: a later load asks again (the hooks' cache decides freshness).
+    await b.load('7')
+    expect(a.get).toHaveBeenCalledTimes(2)
+  })
+
+  test(`without \`id in\`: at most ${MAX_CONCURRENT_GETS} single GETs at once`, async () => {
+    let active = 0
+    let peak = 0
+    const a = api({
+      get: vi.fn(async (_p: string, id: string) => {
+        active++
+        peak = Math.max(peak, active)
+        await new Promise((resolve) => setTimeout(resolve, 2))
+        active--
+        return { id, name: `N-${id}` }
+      }),
+    })
+    const b = createRecordBatcher(a, customerResource)
+    const results = await Promise.all(Array.from({ length: 25 }, (_, i) => b.load(String(i))))
+    expect(results.map((r) => r?.id)).toEqual(Array.from({ length: 25 }, (_, i) => String(i)))
+    expect(a.get).toHaveBeenCalledTimes(25)
+    expect(peak).toBe(MAX_CONCURRENT_GETS)
+  })
+
+  test('without `id in`: a failed GET rejects only its own id, in the same batch', async () => {
+    const a = api()
+    const b = createRecordBatcher(a, customerResource)
+    const [ok, boom, missing] = await Promise.allSettled([
+      b.load('1'),
+      b.load('boom'),
+      b.load('missing'),
+    ])
+    expect(ok).toMatchObject({ status: 'fulfilled', value: { id: '1' } })
+    expect(boom).toMatchObject({ status: 'rejected' })
+    expect(missing).toEqual({ status: 'fulfilled', value: undefined })
   })
 })

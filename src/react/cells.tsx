@@ -9,7 +9,7 @@ import type { ReactElement } from 'react'
 import { isIsoDate } from '../core/validation.ts'
 import { useStrutvane } from './context.ts'
 import { useSkins } from './design-hooks.ts'
-import { relationId, useRelationLabel } from './relations.ts'
+import { relationId, useRelationTitle } from './relations.ts'
 import type { Cell } from './types.ts'
 
 const isEmpty = (v: unknown) => v === null || v === undefined || v === ''
@@ -123,13 +123,39 @@ export const DateTimeCell: Cell = ({ value }) => {
   return <time dateTime={value}>{text}</time>
 }
 
-/** belongsTo: the related record's title (batched lookup), falling back to the raw id. */
+/**
+ * belongsTo: the related record's title (batched lookup). The id is never shown as if it were the
+ * title (issue #60): while loading the cell says so, and a record that didn't load, or that the
+ * server didn't return, is "#id" plus what happened, from the message catalog. Each state carries
+ * `data-sv-state` for designs.
+ */
 export const RelationCell: Cell = ({ field, value }) => {
   const { t } = useStrutvane()
-  const label = useRelationLabel(field, value)
-  const id = relationId(value)
-  if (id === undefined) return <>{t('ui.cell.empty')}</>
-  return <>{label ?? id}</>
+  const title = useRelationTitle(field, value)
+  switch (title.status) {
+    case 'none':
+      return <>{t('ui.cell.empty')}</>
+    case 'ready':
+      return <>{title.label}</>
+    case 'loading':
+      return (
+        <span data-sv-part="relation-state" data-sv-state="loading" aria-busy="true">
+          {t('ui.cell.relationLoading')}
+        </span>
+      )
+    case 'missing':
+      return (
+        <span data-sv-part="relation-state" data-sv-state="missing">
+          {t('ui.cell.relationMissing', { id: title.id })}
+        </span>
+      )
+    case 'failed':
+      return (
+        <span data-sv-part="relation-state" data-sv-state="failed">
+          {t('ui.cell.relationFailed', { id: title.id })}
+        </span>
+      )
+  }
 }
 
 /** JSON values (`type: "json"`): compact JSON text, never hidden behind the empty marker. */

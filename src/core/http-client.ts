@@ -22,6 +22,7 @@
  */
 import type { ListQuery, ListResult, PageInfo, Problem } from '@strutvane/framework/contracts'
 import { createIdempotencyKey } from './ids.ts'
+import { registerIncludeReader } from './include-reader.ts'
 import { listQueryToSearchString } from './list-query-url.ts'
 import {
   ApiProblemError,
@@ -259,7 +260,7 @@ export function createHttpClient(options: HttpClientOptions): ResourceApi {
 
   const mutationKey = (o: MutationOptions | undefined) => o?.idempotencyKey ?? newKey()
 
-  return {
+  const client: ResourceApi = {
     async list(path, query, signal) {
       const plain = listQueryToSearchString(query)
       // Numbered pages need the total to show "Showing 26–50 of 312" and the last page number.
@@ -324,4 +325,11 @@ export function createHttpClient(options: HttpClientOptions): ResourceApi {
       return body === undefined ? undefined : readRecord(body)
     },
   }
+  // `GET {path}/{id}?include=…` for the detail page (issue #60), kept off the public
+  // `ResourceApi` shape: see include-reader.ts.
+  registerIncludeReader(client, async (path, id, include, signal) => {
+    const search = new URLSearchParams({ include: include.join(',') }).toString()
+    return readRecord(await request('GET', `${url(path, id)}?${search}`, { signal, read: true }))
+  })
+  return client
 }

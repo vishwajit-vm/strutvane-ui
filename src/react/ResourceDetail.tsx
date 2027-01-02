@@ -13,6 +13,10 @@
  *   describes for this actor, listing the linked records and, when allowed, adding and removing
  *   links through the pivot's own API. Nothing when the manifest describes none.
  * - belongsTo values link to the related record's page when the actor may view that resource.
+ *   Their titles come with the record (`?include=`, when the transport and the server allow it;
+ *   `core/record-includes.ts`), so a record with four foreign keys costs one request, not five
+ *   (issue #60). What isn't embedded is looked up through the batched, cached title lookups, and
+ *   the record itself is cached for the related lists that point back at it.
  * - Edit and Delete appear only when the manifest allows them; the API still enforces every rule.
  *   Delete runs the shared flow (confirm, type-to-confirm when permanent, Undo when soft).
  * - The record is addressed by its URL key: a slug for resources with a route key (decision #55).
@@ -26,9 +30,10 @@ import type {
   ResourceDescriptor,
   ResourceManifest,
 } from '@strutvane/framework/contracts'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { type ReactElement, type ReactNode, useEffect, useId } from 'react'
 import { isApiProblemError, problemBannerText } from '../core/problems.ts'
+import { loadRecordWithIncludes } from '../core/record-includes.ts'
 import { resolveCell } from '../core/registry.ts'
 import type { ApiRecord } from '../core/types.ts'
 import { COLLECTION_RELATION_TYPES } from '../core/validation.ts'
@@ -40,7 +45,7 @@ import { RecordLinks } from './ManyToManyLinks.tsx'
 import { type Crumb, PageHeading } from './PageHeading.tsx'
 import { RenderBoundary } from './RenderBoundary.tsx'
 import { ResourceList } from './ResourceList.tsx'
-import { recordTitle, relationId } from './relations.ts'
+import { recordTitle, relationId, seedRelationTitles } from './relations.ts'
 import { Link } from './router.tsx'
 import { useDeleteRecord } from './useDeleteRecord.tsx'
 
@@ -144,10 +149,15 @@ export function ResourceDetail(props: ResourceDetailProps): ReactElement {
   // The tab names the kind of record ("Order"), never its title: tab titles stay in the browser
   // history and show in shared screens (see document-title.ts).
   useDocumentTitle(resource.label)
+  const queryClient = useQueryClient()
   const record = useQuery({
     queryKey: ['strutvane', 'record', resource.path, recordId],
     enabled: resource.capabilities.view,
-    queryFn: ({ signal }) => api.get(resource.path, recordId, signal),
+    queryFn: async ({ signal }) => {
+      const loaded = await loadRecordWithIncludes(api, resource, manifest, recordId, signal)
+      seedRelationTitles(queryClient, resource, loaded)
+      return loaded.record
+    },
     retry: false,
   })
   const status = isApiProblemError(record.error) ? record.error.problem.status : 0
