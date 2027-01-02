@@ -176,7 +176,7 @@ describe('relation cell', () => {
     expect(api.gets).toEqual([])
   })
 
-  test('an id that no longer exists falls back to the raw id; empty shows the empty marker', async () => {
+  test('an id that no longer exists says so (never the bare id as a title); empty shows the empty marker', async () => {
     const api = new FakeApi(manifest, { invoices: [], customers: [] })
     renderWithUI(
       <>
@@ -199,8 +199,14 @@ describe('relation cell', () => {
       </>,
       { api },
     )
-    expect(screen.getByText('gone')).toBeInTheDocument()
+    // While asking: a loading state, not the id.
+    expect(screen.getByText('Loading…')).toHaveAttribute('aria-busy', 'true')
+    expect(screen.queryByText('gone')).toBeNull()
     expect(screen.getByText('—')).toBeInTheDocument()
+    expect(await screen.findByText('#gone (not available)')).toHaveAttribute(
+      'data-sv-state',
+      'missing',
+    )
     await waitFor(() => expect(api.gets).toEqual([{ path: 'customers', id: 'gone' }]))
   })
 

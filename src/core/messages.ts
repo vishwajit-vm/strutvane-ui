@@ -559,6 +559,10 @@ export const defaultMessages: MessageCatalog = Object.freeze({
   // UI: cells
   'ui.cell.empty': '—',
   'ui.cell.error': 'Cannot display this value',
+  // A belongsTo title (issue #60): never the bare id as if it were the title.
+  'ui.cell.relationLoading': 'Loading…',
+  'ui.cell.relationFailed': '#{id} (name could not load)',
+  'ui.cell.relationMissing': '#{id} (not available)',
   'ui.cell.yes': 'Yes',
   'ui.cell.no': 'No',
 })

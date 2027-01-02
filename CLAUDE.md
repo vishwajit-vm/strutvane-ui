@@ -59,6 +59,15 @@ node ../tooling/scripts/sync.mjs --repo ui   # re-sync shared configs from tooli
 - **One filter builder:** unknown fields, operators and parameters are dropped and reported.
 - **Page sizes** never exceed the resource's `maxPerPage` (lists, pickers, the batcher, the palette).
 - **Writes** carry `X-XSRF-TOKEN` and an idempotency key; only reads are retried.
+- **Relation titles** (issue #60; `src/core/record-includes.ts`, `include-reader.ts`,
+  `record-batcher.ts`, `src/react/relations.ts`; tests `test/detail-titles.test.tsx`,
+  `test/core/record-includes.test.ts`, `test/core/record-batcher.test.ts`): a detail record asks for
+  its belongsTo titles with `?include=` (names by the framework's rule `doctor_id` → `doctor`, at
+  most 5, only listable targets, only through the built-in HTTP client; `ResourceApi` is unchanged).
+  A refusal (422/400/403) falls back to a plain GET and is remembered per API and resource. Other
+  titles go through the batcher (one in-flight request per id, at most 4 single GETs at once). A
+  429 is retried twice after `Retry-After` (1–30 s); a title cell never shows the bare id as the
+  title: "Loading…", "#id (name could not load)" or "#id (not available)" from the catalog.
 - **Shortcuts** obey `shortcutBlocked`: never while typing or under a modal.
 - **Dialogs** trap focus and return it; Cancel / Keep editing get focus in confirmations.
 - **A 401** opens "sign in again" over the page; a different person clears every cached record.
